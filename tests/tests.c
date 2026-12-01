@@ -1,6 +1,7 @@
 #include "tests.h"
 #include "tests_basic.h"
 #include "tests_lerp.h"
+#include "tests_log.h"
 #include "tests_macros.h"
 #include "tests_sqrt.h"
 #include "tests_staging.h"
@@ -83,6 +84,7 @@ int main(int argc, char *argv[])
     TEST(test_mod());
     TEST(test_sqrt());
     TEST(test_lerp());
+    TEST(test_log());
     TEST(test_macros());
     TEST(test_trig());
     //TEST(test_str());
