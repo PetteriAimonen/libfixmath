@@ -122,6 +122,11 @@ int test_mul_specific(void)
     ASSERT_EQ_INT(fix16_mul(0, 10), 0);
     ASSERT_EQ_INT(fix16_mul(2, 0x8000), 1);
     ASSERT_EQ_INT(fix16_mul(-2, 0x8000), -1);
+
+    // The cross-product sum can need 33 bits even when the result fits.
+    ASSERT_EQ_INT(fix16_mul(-0x7FFF0001, -1), 0x7FFF);
+    ASSERT_EQ_INT(fix16_mul(-1, -0x7FFF0001), 0x7FFF);
+    ASSERT_EQ_INT(fix16_mul(-0x7FFF7FFF, -1), 0x7FFF);
 #ifndef FIXMATH_NO_ROUNDING
     ASSERT_EQ_INT(fix16_mul(3, 0x8000), 2);
     ASSERT_EQ_INT(fix16_mul(2, 0x7FFF), 1);
@@ -129,6 +134,17 @@ int test_mul_specific(void)
     ASSERT_EQ_INT(fix16_mul(-3, 0x8000), -2);
     ASSERT_EQ_INT(fix16_mul(-2, 0x7FFF), -1);
     ASSERT_EQ_INT(fix16_mul(2, 0x8001), 1);
+    ASSERT_EQ_INT(fix16_mul(-0x7FFF8001, -1), 0x8000);
+    ASSERT_EQ_INT(fix16_mul(-0x7FFF8000, -1), 0x8000);
+#else
+    ASSERT_EQ_INT(fix16_mul(-0x7FFF8001, -1), 0x7FFF);
+    ASSERT_EQ_INT(fix16_mul(-0x7FFF8000, -1), 0x7FFF);
+#endif
+#ifndef FIXMATH_NO_OVERFLOW
+    ASSERT_EQ_INT(fix16_smul(-0x7FFF0001, -1), 0x7FFF);
+    ASSERT_EQ_INT(fix16_smul(-1, -0x7FFF0001), 0x7FFF);
+    ASSERT_EQ_INT(fix16_mul(0x7FFFFFFF, 0x2FFFF), fix16_overflow);
+    ASSERT_EQ_INT(fix16_smul(0x7FFFFFFF, 0x2FFFF), fix16_maximum);
 #endif
     return 0;
 }
