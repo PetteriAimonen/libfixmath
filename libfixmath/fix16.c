@@ -128,14 +128,15 @@ fix16_t fix16_mul(fix16_t inArg0, fix16_t inArg1)
 	uint32_t B = (inArg0 & 0xFFFF), D = (inArg1 & 0xFFFF);
 	
 	int32_t AC = A*C;
-	int32_t AD_CB = A*D + C*B;
+	int32_t AD = A*(int32_t)D, CB = C*(int32_t)B;
 	uint32_t BD = B*D;
-	
-	int32_t product_hi = AC + (AD_CB >> 16);
-	
+
+	// Add the cross-product halves separately, since their sum can need 33 bits.
+	uint32_t cross_lo = (AD & 0xFFFF) + (CB & 0xFFFF);
+	int32_t product_hi = AC + (AD >> 16) + (CB >> 16) + (int32_t)(cross_lo >> 16);
+
 	// Handle carry from lower 32 bits to upper part of result.
-	uint32_t ad_cb_temp = (uint32_t)AD_CB << 16;
-	uint32_t product_lo = BD + ad_cb_temp;
+	uint32_t product_lo = BD + (cross_lo << 16);
 	if (product_lo < BD)
 		product_hi++;
 	
