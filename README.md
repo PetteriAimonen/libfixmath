@@ -52,6 +52,7 @@ Note: will be automatically defined if `FIXMATH_OPTIMIZE_8BIT` is defined.
 # Include the `libfixmath` library in your CMake Project
 
 The simplest way to use `libfixmath` as a dependency is with CMake's [FetchContent API](https://cmake.org/cmake/help/latest/module/FetchContent.html).
+Options that affect public headers must also reach consumers, so the example uses `PUBLIC` compile definitions.
 
 ```cmake
 include(FetchContent)
@@ -62,7 +63,7 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(libfixmath)
 
-target_compile_definitions(libfixmath PRIVATE
+target_compile_definitions(libfixmath PUBLIC
     # FIXMATH_FAST_SIN
     # FIXMATH_NO_64BIT
     # FIXMATH_NO_CACHE
@@ -74,3 +75,6 @@ target_compile_definitions(libfixmath PRIVATE
 
 target_link_libraries(my_cmake_project PRIVATE libfixmath)
 ```
+
+When configuring this repository directly, use `-DBUILD_TESTING=OFF` to omit test targets.
+Tests use fatal undefined behavior checks by default, except on Darwin PPC. If the toolchain cannot compile and link UBSan, configuration fails; use `-DFIXMATH_SANITIZE_TESTS=OFF` explicitly to run unsanitized tests instead.

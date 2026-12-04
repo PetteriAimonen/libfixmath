@@ -1,12 +1,31 @@
 file(GLOB tests-srcs tests/*.c tests/*.h)
 
-enable_testing()
-
+set(sanitize_tests_default ON)
 if(APPLE AND CMAKE_OSX_ARCHITECTURES MATCHES "ppc|ppc64")
-# Darwin PPC does not support ubsan presently.
-    set(sanitizer_opts "")
-else()
+    # Darwin PPC does not support ubsan presently.
+    set(sanitize_tests_default OFF)
+endif()
+option(FIXMATH_SANITIZE_TESTS "Build tests with fatal undefined behavior checks" ${sanitize_tests_default})
+
+set(sanitizer_opts "")
+if(FIXMATH_SANITIZE_TESTS)
     set(sanitizer_opts -fsanitize=undefined -fno-sanitize-recover)
+    include(CheckCCompilerFlag)
+    include(CMakePushCheckState)
+    cmake_push_check_state(RESET)
+    set(CMAKE_REQUIRED_FLAGS "-fsanitize=undefined -fno-sanitize-recover")
+    set(saved_try_compile_target_type ${CMAKE_TRY_COMPILE_TARGET_TYPE})
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+    check_c_compiler_flag("${sanitizer_opts}" FIXMATH_HAVE_UBSAN)
+    if(CMAKE_CXX_COMPILER_LOADED)
+        include(CheckCXXCompilerFlag)
+        check_cxx_compiler_flag("${sanitizer_opts}" FIXMATH_HAVE_CXX_UBSAN)
+    endif()
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE ${saved_try_compile_target_type})
+    cmake_pop_check_state()
+    if(NOT FIXMATH_HAVE_UBSAN OR (CMAKE_CXX_COMPILER_LOADED AND NOT FIXMATH_HAVE_CXX_UBSAN))
+        message(FATAL_ERROR "UBSan is unavailable. Use -DFIXMATH_SANITIZE_TESTS=OFF for unsanitized tests or -DBUILD_TESTING=OFF to skip tests.")
+    endif()
 endif()
 
 add_custom_target(make_tests)
