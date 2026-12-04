@@ -42,7 +42,7 @@ extern unsigned stack_depth;
 #define ASSERT_NEAR_DOUBLE(a, b, eps, ...)                                   \
     do                                                                       \
     {                                                                        \
-        if ((delta((a), (b)) >= (eps)))                                      \
+        if (!(delta((a), (b)) < (eps)))                                      \
         {                                                                    \
             fflush(stdout);                                                  \
             fflush(stderr);                                                  \

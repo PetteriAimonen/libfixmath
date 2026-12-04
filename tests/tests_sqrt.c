@@ -22,7 +22,7 @@ int test_sqrt_short()
         fix16_t a       = testcases[i];
         double  fa      = fix16_to_dbl(a);
         fix16_t result  = fix16_sqrt(a);
-        double  fresult = sqrt(fa);
+        double  fresult = (fa < 0) ? -sqrt(-fa) : sqrt(fa);
         ASSERT_NEAR_DOUBLE(fresult, fix16_to_dbl(result), fix16_to_dbl(1),
                            "in: %f", fa);
     }
