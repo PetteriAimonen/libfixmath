@@ -48,7 +48,7 @@ class Fix16 {
 		Fix16 & operator/=(const fix16_t rhs) { value = fix16_sdiv(value, rhs); return *this; }
 		Fix16 & operator/=(const double rhs)  { value = fix16_sdiv(value, fix16_from_dbl(rhs)); return *this; }
 		Fix16 & operator/=(const float rhs)   { value = fix16_sdiv(value, fix16_from_float(rhs)); return *this; }
-		Fix16 & operator/=(const int16_t rhs) { value /= rhs; return *this; }
+		Fix16 & operator/=(const int16_t rhs) { value = fix16_sdiv(value, fix16_from_int(rhs)); return *this; }
 #else
 		Fix16 & operator+=(const Fix16 &rhs)  { value = fix16_add(value, rhs.value); return *this; }
 		Fix16 & operator+=(const fix16_t rhs) { value = fix16_add(value, rhs); return *this; }
@@ -72,7 +72,7 @@ class Fix16 {
 		Fix16 & operator/=(const fix16_t rhs) { value = fix16_div(value, rhs); return *this; }
 		Fix16 & operator/=(const double rhs)  { value = fix16_div(value, fix16_from_dbl(rhs)); return *this; }
 		Fix16 & operator/=(const float rhs)   { value = fix16_div(value, fix16_from_float(rhs)); return *this; }
-		Fix16 & operator/=(const int16_t rhs) { value /= rhs; return *this; }
+		Fix16 & operator/=(const int16_t rhs) { value = fix16_div(value, fix16_from_int(rhs)); return *this; }
 #endif
 
 		const Fix16 operator+(const Fix16 &other) const  { Fix16 ret = *this; ret += other; return ret; }
