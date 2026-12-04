@@ -25,8 +25,9 @@ run-benchmark-arm: benchmark-arm.elf
 		-semihosting -kernel $<
 
 benchmark-avr.elf: $(FILES) interface-avr.c testcases.c
+	# The exponential cache alone exceeds the ATmega128's 4 KiB SRAM.
 	avr-gcc -Wall -mmcu=atmega128 $(CFLAGS) \
-		-O2 -DFIXMATH_OPTIMIZE_8BIT \
+		-O2 -DFIXMATH_OPTIMIZE_8BIT -DFIXMATH_NO_CACHE \
 		-o $@ -I .. $(FILES) interface-avr.c
 
 run-benchmark-avr: benchmark-avr.elf
