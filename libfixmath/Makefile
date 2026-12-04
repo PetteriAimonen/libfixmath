@@ -23,6 +23,7 @@ OBJ_CPP = $(patsubst %.cpp, %.o, $(SRC_CPP))
 OBJ_C   = $(patsubst %.c, %.o, $(SRC_C))
 OBJ_S   = $(patsubst %.S, %.o, $(SRC_S))
 OBJ     = $(OBJ_CPP) $(OBJ_C) $(OBJ_S)
+DEP     = $(OBJ:.o=.d)
 
 # Compile rules.
 .PHONY : all
@@ -32,17 +33,18 @@ $(PROJECT).a: $(OBJ)
 	$(AR) rcs $(PROJECT).a $(OBJ)
 
 $(OBJ_CPP) : %.o : %.cpp
-	$(CPP) $(CPP_FLAGS) -o $@ $<
+	$(CPP) $(CPP_FLAGS) -MMD -MP -o $@ $<
 
 $(OBJ_C) : %.o : %.c
-	$(CC) $(CC_FLAGS) -o $@ $<
+	$(CC) $(CC_FLAGS) -MMD -MP -o $@ $<
 
 $(OBJ_S) : %.o : %.S
-	$(AS) $(AS_FLAGS) -o $@ $<
+	$(AS) $(AS_FLAGS) -MMD -MP -o $@ $<
 
+-include $(DEP)
 
 
 # Clean rules
 .PHONY : clean
 clean:
-	rm -f $(PROJECT).a $(OBJ)
+	rm -f $(PROJECT).a $(OBJ) $(DEP)
