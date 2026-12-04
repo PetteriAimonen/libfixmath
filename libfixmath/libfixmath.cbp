@@ -45,7 +45,13 @@
 		<Unit filename="fix16_exp.c">
 			<Option compilerVar="CC" />
 		</Unit>
+		<Unit filename="fix16_fft.c">
+			<Option compilerVar="CC" />
+		</Unit>
 		<Unit filename="fix16_sqrt.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="fix16_str.c">
 			<Option compilerVar="CC" />
 		</Unit>
 		<Unit filename="fix16_trig.c">
