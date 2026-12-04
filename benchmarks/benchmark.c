@@ -38,14 +38,16 @@ static cyclecount_t sub_cycles = CYCLECOUNT_INIT;
 static cyclecount_t div_cycles = CYCLECOUNT_INIT;
 static cyclecount_t mul_cycles = CYCLECOUNT_INIT;
 
+#ifndef NO_FLOAT
 static cyclecount_t float_sqrtf_cycles = CYCLECOUNT_INIT;
 static cyclecount_t float_expf_cycles = CYCLECOUNT_INIT;
 static cyclecount_t float_add_cycles = CYCLECOUNT_INIT;
 static cyclecount_t float_sub_cycles = CYCLECOUNT_INIT;
 static cyclecount_t float_div_cycles = CYCLECOUNT_INIT;
 static cyclecount_t float_mul_cycles = CYCLECOUNT_INIT;
+#endif
 
-static fix16_t delta(fix16_t result, fix16_t expected)
+static uint32_t delta(fix16_t result, fix16_t expected)
 {
 #ifdef FIXMATH_NO_OVERFLOW
     // Ignore overflow errors when the detection is turned off
@@ -53,25 +55,27 @@ static fix16_t delta(fix16_t result, fix16_t expected)
         return 0;
 #endif
 
+    // The full raw distance fits uint32_t, but not fix16_t.
     if (result >= expected)
     {
-        return result - expected;
+        return (uint32_t)result - (uint32_t)expected;
     }
     else
     {
-        return expected - result;
+        return (uint32_t)expected - (uint32_t)result;
     }
 }
 
 #ifdef FIXMATH_NO_ROUNDING
-const fix16_t max_delta = 1;
+const uint32_t max_delta = 1;
 #else
-const fix16_t max_delta = 0;
+const uint32_t max_delta = 0;
 #endif
 
 int main()
 {
     int i;
+    int failed = 0;
     interface_init();
     
     start_timing();
@@ -86,6 +90,7 @@ int main()
         
         if (input > 0 && delta(result, expected) > max_delta)
         {
+            failed = 1;
             print_value("Failed SQRT, i", i);
             print_value("Failed SQRT, input", input);
             print_value("Failed SQRT, output", result);
@@ -97,6 +102,7 @@ int main()
         
         if (delta(result, expected) > 400)
         {
+            failed = 1;
             print_value("Failed EXP, i", i);
             print_value("Failed EXP, input", input);
             print_value("Failed EXP, output", result);
@@ -114,6 +120,7 @@ int main()
         MEASURE(add_cycles, result = fix16_add(a, b));
         if (delta(result, expected) > max_delta)
         {
+            failed = 1;
             print_value("Failed ADD, i", i);
             print_value("Failed ADD, a", a);
             print_value("Failed ADD, b", b);
@@ -125,6 +132,7 @@ int main()
         MEASURE(sub_cycles, result = fix16_sub(a, b));
         if (delta(result, expected) > max_delta)
         {
+            failed = 1;
             print_value("Failed SUB, i", i);
             print_value("Failed SUB, a", a);
             print_value("Failed SUB, b", b);
@@ -136,6 +144,7 @@ int main()
         MEASURE(mul_cycles, result = fix16_mul(a, b));
         if (delta(result, expected) > max_delta)
         {
+            failed = 1;
             print_value("Failed MUL, i", i);
             print_value("Failed MUL, a", a);
             print_value("Failed MUL, b", b);
@@ -149,6 +158,7 @@ int main()
             MEASURE(div_cycles, result = fix16_div(a, b));
             if (delta(result, expected) > max_delta)
             {
+                failed = 1;
                 print_value("Failed DIV, i", i);
                 print_value("Failed DIV, a", a);
                 print_value("Failed DIV, b", b);
@@ -185,17 +195,29 @@ int main()
 #endif 
 
     print("fix16_sqrt", &sqrt_cycles);
+#ifndef NO_FLOAT
     print("float sqrtf", &float_sqrtf_cycles);
+#endif
     print("fix16_exp", &exp_cycles);
+#ifndef NO_FLOAT
     print("float expf", &float_expf_cycles);
+#endif
     print("fix16_add", &add_cycles);
+#ifndef NO_FLOAT
     print("float add", &float_add_cycles);
+#endif
     print("fix16_sub", &sub_cycles);
+#ifndef NO_FLOAT
     print("float sub", &float_sub_cycles);
+#endif
     print("fix16_mul", &mul_cycles);
+#ifndef NO_FLOAT
     print("float mul", &float_mul_cycles);
+#endif
     print("fix16_div", &div_cycles);
+#ifndef NO_FLOAT
     print("float div", &float_div_cycles);
+#endif
 
-    return 0;
+    return failed;
 }
