@@ -9,7 +9,7 @@ int test_lerp()
     ASSERT_EQ_INT(fix16_lerp8(0, 2, 255), 1);
     ASSERT_EQ_INT(fix16_lerp8(fix16_minimum, fix16_maximum, 0), fix16_minimum);
     ASSERT_EQ_INT(fix16_lerp8(fix16_minimum, fix16_maximum, 255),
-                  (fix16_maximum - (1 << 24)));
+                  (fix16_maximum - ((fix16_t)1 << 24)));
     ASSERT_EQ_INT(fix16_lerp8(-fix16_maximum, fix16_maximum, 128), 0);
 
     ASSERT_EQ_INT(fix16_lerp16(0, 2, 0), 0);
@@ -18,7 +18,7 @@ int test_lerp()
     ASSERT_EQ_INT(fix16_lerp16(0, 2, 0xffff), 1);
     ASSERT_EQ_INT(fix16_lerp16(fix16_minimum, fix16_maximum, 0), fix16_minimum);
     ASSERT_EQ_INT(fix16_lerp16(fix16_minimum, fix16_maximum, 0xffff),
-                  (fix16_maximum - (1UL << 16)));
+                  (fix16_maximum - ((fix16_t)1 << 16)));
     ASSERT_EQ_INT(fix16_lerp16(-fix16_maximum, fix16_maximum, 0x8000), 0);
 
     ASSERT_EQ_INT(fix16_lerp32(0, 2, 0), 0);
