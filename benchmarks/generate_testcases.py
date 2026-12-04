@@ -23,10 +23,19 @@ def f16_to_float(val):
     return val / scale
 
 def float_to_f16(val):
-    val = int(round(val * scale))
+    # Round half away from zero, like fix16_mul and fix16_div.
+    scaled = val * scale
+    val = math.floor(scaled + 0.5) if scaled >= 0 else math.ceil(scaled - 0.5)
     if val >= 2**31 or val < -2**31:
         val = overflow
     return val
+
+
+def exp_to_f16(val):
+    # fix16_exp saturates at this input, unlike the arithmetic operations.
+    if val >= 681391:
+        return 0x7FFFFFFF
+    return float_to_f16(math.exp(f16_to_float(val)))
 
 def to_ui32(val):
     return struct.unpack('I', struct.pack('i', val))[0]
@@ -106,10 +115,7 @@ for i in range(10):
     else:
         sqrt = 0
     
-    try:
-        exp = float_to_f16(math.exp(f16_to_float(a)))
-    except OverflowError:
-        exp = 0x7FFFFFFF
+    exp = exp_to_f16(a)
         
     out.write('    {0x%08x, 0x%08x, 0x%08x}, // %d\n'
     % (to_ui32(a), to_ui32(sqrt), to_ui32(exp), i))
