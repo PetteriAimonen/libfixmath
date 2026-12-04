@@ -311,7 +311,7 @@ static inline uint32_t fix_abs(fix16_t in)
 #define FIXMATH_COMBINE_I_M(i, m) \
 ( \
     ( \
-        (    i ) \
+        ( (uint32_t)(i) ) \
         << 16 \
     ) \
     | \
