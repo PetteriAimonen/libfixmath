@@ -301,7 +301,8 @@ fix16_t fix16_div(fix16_t a, fix16_t b)
 	
     uint32_t remainder = fix_abs(a);
     uint32_t divider = fix_abs(b);
-    uint64_t quotient = 0;
+    // Keep the guard and overflow bits without requiring native 64-bit integers.
+    int64_t quotient = int64_const(0, 0);
     int bit_pos = 17;
 
 	// Kick-start the division a bit.
@@ -312,10 +313,12 @@ fix16_t fix16_div(fix16_t a, fix16_t b)
 	if (divider & 0xFFF00000)
 	{
 		uint32_t shifted_div = ((divider >> 17) + 1);
-        quotient = remainder / shifted_div;
-        uint64_t tmp = ((uint64_t)quotient * (uint64_t)divider);
-        seed_low = (uint32_t)tmp & 0x1FFFFu;
-        remainder -= (uint32_t)(tmp >> 17);
+        uint32_t seed = remainder / shifted_div;
+        quotient = int64_const(0, seed);
+        // The seed fits in int32_t, while divider can be 0x80000000.
+        int64_t tmp = int64_mul_i64_i32(int64_const(0, divider), seed);
+        seed_low = int64_lo(tmp) & 0x1FFFFu;
+        remainder -= int64_lo(int64_shift(tmp, -17));
     }
 
 	// If the divider is divisible by 2^n, take advantage of it.
@@ -336,7 +339,9 @@ fix16_t fix16_div(fix16_t a, fix16_t b)
 		
 		uint32_t div = remainder / divider;
         remainder = remainder % divider;
-        quotient += (uint64_t)div << bit_pos;
+        int64_t shifted = int64_const(0, div);
+        if (bit_pos) shifted = int64_shift(shifted, bit_pos);
+        quotient = int64_add(quotient, shifted);
 
 		#ifndef FIXMATH_NO_OVERFLOW
 		if (div & ~(0xFFFFFFFF >> bit_pos))
@@ -348,14 +353,14 @@ fix16_t fix16_div(fix16_t a, fix16_t b)
 	}
 	
 	// The loop leaves twice the residual; subtract the seed fraction.
-	if ((remainder >> 1) < seed_low) quotient--;
+	if ((remainder >> 1) < seed_low) quotient = int64_sub(quotient, int64_const(0, 1));
 
 	#ifndef FIXMATH_NO_ROUNDING
 	// Quotient is always positive so rounding is easy
-	quotient++;
+	quotient = int64_add(quotient, int64_const(0, 1));
 	#endif
-	
-	fix16_t result = quotient >> 1;
+
+	fix16_t result = int64_lo(int64_shift(quotient, -1));
 	
 	// Figure out the sign of the result
 	if ((a ^ b) & 0x80000000)

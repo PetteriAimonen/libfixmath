@@ -34,6 +34,12 @@ endif()
 
 add_custom_target(make_tests)
 
+# A NO64 build must also work when stdint.h has no native 64-bit types.
+add_library(test_no64_types OBJECT libfixmath/fix16.c)
+target_include_directories(test_no64_types PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/no64)
+target_compile_definitions(test_no64_types PRIVATE FIXMATH_NO_64BIT)
+add_dependencies(make_tests test_no64_types)
+
 function(create_variant name)
     add_library(libfixmath_${name} STATIC ${libfixmath-srcs})
     target_include_directories(libfixmath_${name} INTERFACE
