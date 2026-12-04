@@ -45,18 +45,41 @@ fix16_t fix16_exp(fix16_t inValue) {
 	bool neg = (inValue < 0);
 	if (neg) inValue = -inValue;
             
-	fix16_t result = inValue + fix16_one;
-	fix16_t term = inValue;
-
-	uint_fast8_t i;        
-	for (i = 2; i < 30; i++)
+	// Reduce x = k*ln(2) + r in Q28 so that r keeps its precision through
+	// the final 2^k scaling. The input limits give k <= 14.
+	const uint32_t ln2 = 186065279;
+	uint32_t remainder = (uint32_t)inValue << 12;
+	uint_fast8_t shift = 14;
+	while (remainder >= ln2)
 	{
-		term = fix16_mul(term, fix16_div(inValue, fix16_from_int(i)));
-		result += term;
-                
-		if ((term < 500) && ((i > 15) || (term < 20)))
-			break;
+		remainder -= ln2;
+		shift--;
 	}
+
+	// Sum the series of exp(r) in Q28. The terms vanish by r^11/11! since
+	// r < ln(2). Each Q28 product takes two fix16_mul calls on the high and
+	// low bits of the term, neither of which can overflow.
+	fix16_t term = remainder;
+	uint32_t sum = ((uint32_t)1 << 28) + term;
+	uint_fast8_t i;
+	for (i = 2; term != 0; i++)
+	{
+		term = fix16_mul(term >> 12, remainder)
+			+ (fix16_mul(term & 0xFFF, remainder) >> 12);
+		#ifndef FIXMATH_NO_ROUNDING
+		term += i / 2;
+		#endif
+		term /= i;
+		sum += term;
+	}
+
+	// Scale by 2^k to Q16. The 681391 limit keeps the result below 2^31.
+	// Positive results are within 82 raw units (64 without rounding).
+	sum <<= 2;
+	#ifndef FIXMATH_NO_ROUNDING
+	sum += ((uint32_t)1 << shift) >> 1;
+	#endif
+	fix16_t result = sum >> shift;
             
 	if (neg) result = fix16_div(fix16_one, result);
             
