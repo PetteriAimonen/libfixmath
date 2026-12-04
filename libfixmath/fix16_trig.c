@@ -22,6 +22,13 @@ static fix16_t _fix16_atan_cache_value[4096] = { 0 };
 
 fix16_t fix16_sin_parabola(fix16_t inAngle)
 {
+	// The polynomial is only valid on [-pi, pi].
+	inAngle %= (fix16_pi << 1);
+	if (inAngle > fix16_pi)
+		inAngle -= (fix16_pi << 1);
+	else if (inAngle < -fix16_pi)
+		inAngle += (fix16_pi << 1);
+
 	fix16_t abs_inAngle, retval;
 	fix16_t mask;
 	#ifndef FIXMATH_FAST_SIN
