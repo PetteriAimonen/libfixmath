@@ -76,10 +76,16 @@ static inline int fix16_to_int(fix16_t a)
 static inline fix16_t fix16_from_float(float a)
 {
 	float temp = a * fix16_one;
+	fix16_t result = (fix16_t)temp;
 #ifndef FIXMATH_NO_ROUNDING
-	temp += (temp >= 0) ? 0.5f : -0.5f;
+	// Adding 0.5f can change an exact integer or round a value below a half upward.
+	float remainder = temp - (float)result;
+	if (remainder >= 0.5f)
+		result++;
+	else if (remainder <= -0.5f)
+		result--;
 #endif
-	return (fix16_t)temp;
+	return result;
 }
 
 static inline fix16_t fix16_from_dbl(double a)
