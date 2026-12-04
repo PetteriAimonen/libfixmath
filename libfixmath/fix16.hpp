@@ -9,6 +9,7 @@ class Fix16 {
 
 		Fix16() { value = 0; }
 		Fix16(const Fix16 &inValue)  { value = inValue.value;             }
+		// fix16_t overloads use raw Q16.16; int16_t overloads use whole numbers.
 		Fix16(const fix16_t inValue) { value = inValue;                   }
 		Fix16(const float inValue)   { value = fix16_from_float(inValue); }
 		Fix16(const double inValue)  { value = fix16_from_dbl(inValue);   }
@@ -17,7 +18,12 @@ class Fix16 {
 		operator fix16_t() const { return value;                 }
 		operator double()  const { return fix16_to_dbl(value);   }
 		operator float()   const { return fix16_to_float(value); }
+#if defined(FIXMATH_NO_ROUNDING) || defined(FIXMATH_NO_OVERFLOW)
 		operator int16_t() const { return (int16_t)fix16_to_int(value);   }
+#else
+		// From 32767.5 rounding gives 32768, which int16_t cannot hold: saturate.
+		operator int16_t() const { return (int16_t)((value >= 0x7FFF8000) ? 32767 : fix16_to_int(value)); }
+#endif
 
 		Fix16 & operator=(const Fix16 &rhs)  { value = rhs.value;             return *this; }
 		Fix16 & operator=(const fix16_t rhs) { value = rhs;                   return *this; }

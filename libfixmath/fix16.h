@@ -31,6 +31,7 @@ extern "C"
 #ifdef __KERNEL__
 #include <linux/types.h>
 #else
+#include <limits.h>
 #include <stdint.h>
 #endif
 
@@ -63,6 +64,13 @@ static inline int fix16_to_int(fix16_t a)
 #ifdef FIXMATH_NO_ROUNDING
     return (a >> 16);
 #else
+#if !defined(FIXMATH_NO_OVERFLOW) && !defined(__KERNEL__)
+#if INT_MAX < 32768
+	// From 32767.5 rounding gives 32768, which a 16-bit int cannot hold: saturate.
+	if (a >= 0x7FFF8000)
+		return INT_MAX;
+#endif
+#endif
 	int result = a / fix16_one;
 	fix16_t remainder = a % fix16_one;
 	if (remainder >= (fix16_one >> 1))
