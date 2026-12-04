@@ -91,11 +91,14 @@ static inline fix16_t fix16_from_float(float a)
 static inline fix16_t fix16_from_dbl(double a)
 {
 	double temp = a * fix16_one;
-    /* F16() and F16C() are both rounding allways, so this should as well */
-//#ifndef FIXMATH_NO_ROUNDING
-	temp += (double)((temp >= 0) ? 0.5f : -0.5f);
-//#endif
-	return (fix16_t)temp;
+	fix16_t result = (fix16_t)temp;
+	// Always round, independently of FIXMATH_NO_ROUNDING.
+	double remainder = temp - (double)result;
+	if (remainder >= 0.5)
+		result++;
+	else if (remainder <= -0.5)
+		result--;
+	return result;
 }
 
 /* Macro for defining fix16_t constant values.
@@ -107,7 +110,9 @@ static inline fix16_t fix16_from_dbl(double a)
    you should only use this for constant values. For runtime-conversions,
    use the functions above.
 */
-#define F16(x) ((fix16_t)(((x) >= 0) ? ((x) * 65536.0 + 0.5) : ((x) * 65536.0 - 0.5)))
+#define F16(x) ((fix16_t)((fix16_t)((x) * 65536.0) \
+    + ((x) * 65536.0 - (fix16_t)((x) * 65536.0) >= 0.5) \
+    - ((x) * 65536.0 - (fix16_t)((x) * 65536.0) <= -0.5)))
 
 static inline fix16_t fix16_abs(fix16_t x)
     { return (fix16_t)(x < 0 ? -(uint32_t)x : (uint32_t)x); }
