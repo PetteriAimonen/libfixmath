@@ -80,7 +80,7 @@ int test_str_extended()
 
         if (strcmp(goodbuf, testbuf) != 0)
         {
-            printf("Value (fix16_t)%d gave %s, should be %s\n", value, testbuf,
+            printf("Value (fix16_t)%ld gave %s, should be %s\n", (long)value, testbuf,
                    goodbuf);
             return 1;
         }
@@ -88,8 +88,8 @@ int test_str_extended()
         fix16_t roundtrip = fix16_from_str(testbuf);
         if (roundtrip != value)
         {
-            printf("Roundtrip failed: (fix16_t)%d -> %s -> (fix16_t)%d\n",
-                   value, testbuf, roundtrip);
+            printf("Roundtrip failed: (fix16_t)%ld -> %s -> (fix16_t)%ld\n",
+                   (long)value, testbuf, (long)roundtrip);
             return 1;
         }
 

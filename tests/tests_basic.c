@@ -248,7 +248,7 @@ int test_div_short()
             else
             {
                 ASSERT_NEAR_DOUBLE(fresult, fix16_to_dbl(result),
-                                   fix16_to_dbl(fix16_eps), "%i / %i \n", a, b);
+                                   fix16_to_dbl(fix16_eps), "%ld / %ld \n", (long)a, (long)b);
             }
         }
     }
