@@ -97,7 +97,7 @@ fix16_t fix16_log(fix16_t inValue)
 {
 	fix16_t guess = fix16_from_int(2);
 	fix16_t delta;
-	int scaling = 0;
+	fix16_t scaling = 0;
 	int count = 0;
 	
 	if (inValue <= 0)
@@ -108,13 +108,14 @@ fix16_t fix16_log(fix16_t inValue)
 	while (inValue > fix16_from_int(100))
 	{
 		inValue = fix16_div(inValue, e_to_fourth);
-		scaling += 4;
+		scaling += fix16_from_int(4);
 	}
 	
 	while (inValue < fix16_one)
 	{
-		inValue = fix16_mul(inValue, e_to_fourth);
-		scaling -= 4;
+		// Powers of two normalize exactly; multiplying tiny inputs by e^4 loses precision.
+		inValue *= 2;
+		scaling -= 45426; // ln(2) in Q16; at most 16 shifts accumulate <1.5 raw units.
 	}
 	
 	do
@@ -133,7 +134,7 @@ fix16_t fix16_log(fix16_t inValue)
 	} while ((count++ < 10)
 		&& ((delta > 1) || (delta < -1)));
 	
-	return guess + fix16_from_int(scaling);
+	return guess + scaling;
 }
 
 
