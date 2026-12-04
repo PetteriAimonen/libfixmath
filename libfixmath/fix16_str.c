@@ -102,21 +102,20 @@ fix16_t fix16_from_str(const char *buf)
     /* Decode the decimal part */
     if (*buf == '.' || *buf == ',')
     {
-        buf++;
-        
-        uint32_t fracpart = 0;
-        uint32_t scale = 1;
-        while (isdigit((unsigned char) *buf) && scale < 100000)
-        {
-            scale *= 10;
-            fracpart *= 10;
-            fracpart += *buf++ - '0';
-        }
-        
-        value += fix16_div(fracpart, scale);
-        // Ignore additional decimal digits after the supported precision.
+        const char *first = ++buf;
         while (isdigit((unsigned char) *buf))
             buf++;
+        
+        // Fold from the last digit: fracpart = floor(fraction * 2^17) < 2^17.
+        uint32_t fracpart = 0;
+        const char *digit = buf;
+        while (digit != first)
+            fracpart = (fracpart + ((uint32_t)(*--digit - '0') << 17)) / 10;
+        
+        #ifndef FIXMATH_NO_ROUNDING
+        fracpart++;
+        #endif
+        value += fracpart >> 1;
     }
     
     /* Verify that there is no garbage left over */
