@@ -143,7 +143,17 @@ fix16_t fix16_cos(fix16_t inAngle)
 fix16_t fix16_tan(fix16_t inAngle)
 {
 	#ifndef FIXMATH_NO_OVERFLOW
-	return fix16_sdiv(fix16_sin(inAngle), fix16_cos(inAngle));
+	fix16_t sine = fix16_sin(inAngle), cosine = fix16_cos(inAngle);
+	if(cosine == 0)
+	{
+		uint32_t magnitude = inAngle < 0 ? -(uint32_t)inAngle : (uint32_t)inAngle;
+		uint32_t pole = 2 * (magnitude / 205887) + 1;
+		// Farey neighbors 1498345671/14555 < pi/2 (raw) < 1877075573/18234 contain no
+		// fraction with denominator <= 20861, so this upper bound has the same ceil at every odd pole.
+		uint32_t boundary = pole * 102944 - pole * 5323 / 18234; // ceil(pole * 1877075573 / 18234)
+		return ((inAngle < 0) == (magnitude >= boundary)) ? fix16_maximum : fix16_minimum;
+	}
+	return fix16_sdiv(sine, cosine);
 	#else
 	return fix16_div(fix16_sin(inAngle), fix16_cos(inAngle));
 	#endif
