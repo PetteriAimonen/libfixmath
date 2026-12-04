@@ -37,6 +37,8 @@ Configuration options are compile definitions that are checked by the preprocess
 - `#ifndef`: Use static memory caches for exponents (32KB) and trigonometry (80KB). 
 - `#ifdef`: Do not use caches.
 
+The caches are updated without synchronization. Define `FIXMATH_NO_CACHE` if `fix16_exp()`, `fix16_log()`, `fix16_fft()` or the trigonometric functions can run concurrently, for example from threads or interrupt handlers.
+
 #### `FIXMATH_NO_HARD_DIVISION`
 
 Note: will be automatically defined if `FIXMATH_OPTIMIZE_8BIT` is defined.
