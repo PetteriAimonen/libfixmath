@@ -31,6 +31,7 @@ extern "C"
 #ifdef __KERNEL__
 #include <linux/types.h>
 #else
+#include <limits.h>
 #include <stdint.h>
 #endif
 
@@ -63,6 +64,13 @@ static inline int fix16_to_int(fix16_t a)
 #ifdef FIXMATH_NO_ROUNDING
     return (a >> 16);
 #else
+#if !defined(FIXMATH_NO_OVERFLOW) && !defined(__KERNEL__)
+#if INT_MAX < 32768
+	// From 32767.5 rounding gives 32768, which a 16-bit int cannot hold: saturate.
+	if (a >= 0x7FFF8000)
+		return INT_MAX;
+#endif
+#endif
 	int result = a / fix16_one;
 	fix16_t remainder = a % fix16_one;
 	if (remainder >= (fix16_one >> 1))
@@ -76,20 +84,29 @@ static inline int fix16_to_int(fix16_t a)
 static inline fix16_t fix16_from_float(float a)
 {
 	float temp = a * fix16_one;
+	fix16_t result = (fix16_t)temp;
 #ifndef FIXMATH_NO_ROUNDING
-	temp += (temp >= 0) ? 0.5f : -0.5f;
+	// Adding 0.5f can change an exact integer or round a value below a half upward.
+	float remainder = temp - (float)result;
+	if (remainder >= 0.5f)
+		result++;
+	else if (remainder <= -0.5f)
+		result--;
 #endif
-	return (fix16_t)temp;
+	return result;
 }
 
 static inline fix16_t fix16_from_dbl(double a)
 {
 	double temp = a * fix16_one;
-    /* F16() and F16C() are both rounding allways, so this should as well */
-//#ifndef FIXMATH_NO_ROUNDING
-	temp += (double)((temp >= 0) ? 0.5f : -0.5f);
-//#endif
-	return (fix16_t)temp;
+	fix16_t result = (fix16_t)temp;
+	// Always round, independently of FIXMATH_NO_ROUNDING.
+	double remainder = temp - (double)result;
+	if (remainder >= 0.5)
+		result++;
+	else if (remainder <= -0.5)
+		result--;
+	return result;
 }
 
 /* Macro for defining fix16_t constant values.
@@ -101,7 +118,9 @@ static inline fix16_t fix16_from_dbl(double a)
    you should only use this for constant values. For runtime-conversions,
    use the functions above.
 */
-#define F16(x) ((fix16_t)(((x) >= 0) ? ((x) * 65536.0 + 0.5) : ((x) * 65536.0 - 0.5)))
+#define F16(x) ((fix16_t)((fix16_t)((x) * 65536.0) \
+    + ((x) * 65536.0 - (fix16_t)((x) * 65536.0) >= 0.5) \
+    - ((x) * 65536.0 - (fix16_t)((x) * 65536.0) <= -0.5)))
 
 static inline fix16_t fix16_abs(fix16_t x)
     { return (fix16_t)(x < 0 ? -(uint32_t)x : (uint32_t)x); }
@@ -300,7 +319,7 @@ static inline uint32_t fix_abs(fix16_t in)
 #define FIXMATH_COMBINE_I_M(i, m) \
 ( \
     ( \
-        (    i ) \
+        ( (uint32_t)(i) ) \
         << 16 \
     ) \
     | \

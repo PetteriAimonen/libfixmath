@@ -85,46 +85,43 @@ fix16_t fix16_from_str(const char *buf)
 
     /* Decode the integer part */
     uint32_t intpart = 0;
-    int count = 0;
+    if (!isdigit((unsigned char) *buf))
+        return fix16_overflow;
     while (isdigit((unsigned char) *buf))
     {
         intpart *= 10;
         intpart += *buf++ - '0';
-        count++;
+        #ifndef FIXMATH_NO_OVERFLOW
+        if (intpart > 32768 || (!negative && intpart > 32767))
+            return fix16_overflow;
+        #endif
     }
-    
-    #ifdef FIXMATH_NO_OVERFLOW
-    if (count == 0)
-        return fix16_overflow;
-    #else
-    if (count == 0 || count > 5
-        || intpart > 32768 || (!negative && intpart > 32767))
-        return fix16_overflow;
-    #endif
     
     uint32_t value = intpart << 16;
     
     /* Decode the decimal part */
     if (*buf == '.' || *buf == ',')
     {
-        buf++;
+        const char *first = ++buf;
+        while (isdigit((unsigned char) *buf))
+            buf++;
         
+        // Fold from the last digit: fracpart = floor(fraction * 2^17) < 2^17.
         uint32_t fracpart = 0;
-        uint32_t scale = 1;
-        while (isdigit((unsigned char) *buf) && scale < 100000)
-        {
-            scale *= 10;
-            fracpart *= 10;
-            fracpart += *buf++ - '0';
-        }
+        const char *digit = buf;
+        while (digit != first)
+            fracpart = (fracpart + ((uint32_t)(*--digit - '0') << 17)) / 10;
         
-        value += fix16_div(fracpart, scale);
+        #ifndef FIXMATH_NO_ROUNDING
+        fracpart++;
+        #endif
+        value += fracpart >> 1;
     }
     
     /* Verify that there is no garbage left over */
     while (*buf != '\0')
     {
-        if (!isdigit((unsigned char) *buf) && !isspace((unsigned char) *buf))
+        if (!isspace((unsigned char) *buf))
             return fix16_overflow;
         
         buf++;

@@ -9,6 +9,7 @@ class Fix16 {
 
 		Fix16() { value = 0; }
 		Fix16(const Fix16 &inValue)  { value = inValue.value;             }
+		// fix16_t overloads use raw Q16.16; int16_t overloads use whole numbers.
 		Fix16(const fix16_t inValue) { value = inValue;                   }
 		Fix16(const float inValue)   { value = fix16_from_float(inValue); }
 		Fix16(const double inValue)  { value = fix16_from_dbl(inValue);   }
@@ -17,7 +18,12 @@ class Fix16 {
 		operator fix16_t() const { return value;                 }
 		operator double()  const { return fix16_to_dbl(value);   }
 		operator float()   const { return fix16_to_float(value); }
+#if defined(FIXMATH_NO_ROUNDING) || defined(FIXMATH_NO_OVERFLOW)
 		operator int16_t() const { return (int16_t)fix16_to_int(value);   }
+#else
+		// From 32767.5 rounding gives 32768, which int16_t cannot hold: saturate.
+		operator int16_t() const { return (int16_t)((value >= 0x7FFF8000) ? 32767 : fix16_to_int(value)); }
+#endif
 
 		Fix16 & operator=(const Fix16 &rhs)  { value = rhs.value;             return *this; }
 		Fix16 & operator=(const fix16_t rhs) { value = rhs;                   return *this; }
@@ -42,37 +48,37 @@ class Fix16 {
 		Fix16 & operator*=(const fix16_t rhs) { value = fix16_smul(value, rhs); return *this; }
 		Fix16 & operator*=(const double rhs)  { value = fix16_smul(value, fix16_from_dbl(rhs)); return *this; }
 		Fix16 & operator*=(const float rhs)   { value = fix16_smul(value, fix16_from_float(rhs)); return *this; }
-		Fix16 & operator*=(const int16_t rhs) { value *= rhs; return *this; }
+		Fix16 & operator*=(const int16_t rhs) { value = fix16_smul(value, fix16_from_int(rhs)); return *this; }
 
 		Fix16 & operator/=(const Fix16 &rhs)  { value = fix16_sdiv(value, rhs.value); return *this; }
 		Fix16 & operator/=(const fix16_t rhs) { value = fix16_sdiv(value, rhs); return *this; }
 		Fix16 & operator/=(const double rhs)  { value = fix16_sdiv(value, fix16_from_dbl(rhs)); return *this; }
 		Fix16 & operator/=(const float rhs)   { value = fix16_sdiv(value, fix16_from_float(rhs)); return *this; }
-		Fix16 & operator/=(const int16_t rhs) { value /= rhs; return *this; }
+		Fix16 & operator/=(const int16_t rhs) { value = fix16_sdiv(value, fix16_from_int(rhs)); return *this; }
 #else
-		Fix16 & operator+=(const Fix16 &rhs)  { value += rhs.value;             return *this; }
-		Fix16 & operator+=(const fix16_t rhs) { value += rhs;                   return *this; }
-		Fix16 & operator+=(const double rhs)  { value += fix16_from_dbl(rhs);   return *this; }
-		Fix16 & operator+=(const float rhs)   { value += fix16_from_float(rhs); return *this; }
-		Fix16 & operator+=(const int16_t rhs) { value += fix16_from_int(rhs);   return *this; }
+		Fix16 & operator+=(const Fix16 &rhs)  { value = fix16_add(value, rhs.value); return *this; }
+		Fix16 & operator+=(const fix16_t rhs) { value = fix16_add(value, rhs); return *this; }
+		Fix16 & operator+=(const double rhs)  { value = fix16_add(value, fix16_from_dbl(rhs)); return *this; }
+		Fix16 & operator+=(const float rhs)   { value = fix16_add(value, fix16_from_float(rhs)); return *this; }
+		Fix16 & operator+=(const int16_t rhs) { value = fix16_add(value, fix16_from_int(rhs)); return *this; }
 
-		Fix16 & operator-=(const Fix16 &rhs)  { value -= rhs.value; return *this; }
-		Fix16 & operator-=(const fix16_t rhs) { value -= rhs; return *this; }
-		Fix16 & operator-=(const double rhs)  { value -= fix16_from_dbl(rhs); return *this; }
-		Fix16 & operator-=(const float rhs)   { value -= fix16_from_float(rhs); return *this; }
-		Fix16 & operator-=(const int16_t rhs) { value -= fix16_from_int(rhs); return *this; }
+		Fix16 & operator-=(const Fix16 &rhs)  { value = fix16_sub(value, rhs.value); return *this; }
+		Fix16 & operator-=(const fix16_t rhs) { value = fix16_sub(value, rhs); return *this; }
+		Fix16 & operator-=(const double rhs)  { value = fix16_sub(value, fix16_from_dbl(rhs)); return *this; }
+		Fix16 & operator-=(const float rhs)   { value = fix16_sub(value, fix16_from_float(rhs)); return *this; }
+		Fix16 & operator-=(const int16_t rhs) { value = fix16_sub(value, fix16_from_int(rhs)); return *this; }
 
 		Fix16 & operator*=(const Fix16 &rhs)  { value = fix16_mul(value, rhs.value); return *this; }
 		Fix16 & operator*=(const fix16_t rhs) { value = fix16_mul(value, rhs); return *this; }
 		Fix16 & operator*=(const double rhs)  { value = fix16_mul(value, fix16_from_dbl(rhs)); return *this; }
 		Fix16 & operator*=(const float rhs)   { value = fix16_mul(value, fix16_from_float(rhs)); return *this; }
-		Fix16 & operator*=(const int16_t rhs) { value *= rhs; return *this; }
+		Fix16 & operator*=(const int16_t rhs) { value = fix16_mul(value, fix16_from_int(rhs)); return *this; }
 
 		Fix16 & operator/=(const Fix16 &rhs)  { value = fix16_div(value, rhs.value); return *this; }
 		Fix16 & operator/=(const fix16_t rhs) { value = fix16_div(value, rhs); return *this; }
 		Fix16 & operator/=(const double rhs)  { value = fix16_div(value, fix16_from_dbl(rhs)); return *this; }
 		Fix16 & operator/=(const float rhs)   { value = fix16_div(value, fix16_from_float(rhs)); return *this; }
-		Fix16 & operator/=(const int16_t rhs) { value /= rhs; return *this; }
+		Fix16 & operator/=(const int16_t rhs) { value = fix16_div(value, fix16_from_int(rhs)); return *this; }
 #endif
 
 		const Fix16 operator+(const Fix16 &other) const  { Fix16 ret = *this; ret += other; return ret; }
@@ -97,11 +103,11 @@ class Fix16 {
 		const Fix16 operator-() const { return -value; }
 
 #ifndef FIXMATH_NO_OVERFLOW
-		const Fix16 ssub(const Fix16 &other)  const { Fix16 ret = fix16_sadd(value, -other.value);             return ret; }
-		const Fix16 ssub(const fix16_t other) const { Fix16 ret = fix16_sadd(value, -other);                   return ret; }
-		const Fix16 ssub(const double other)  const { Fix16 ret = fix16_sadd(value, -fix16_from_dbl(other));   return ret; }
-		const Fix16 ssub(const float other)   const { Fix16 ret = fix16_sadd(value, -fix16_from_float(other)); return ret; }
-		const Fix16 ssub(const int16_t other) const { Fix16 ret = fix16_sadd(value, -fix16_from_int(other));   return ret; }
+		const Fix16 ssub(const Fix16 &other)  const { Fix16 ret = fix16_ssub(value, other.value);             return ret; }
+		const Fix16 ssub(const fix16_t other) const { Fix16 ret = fix16_ssub(value, other);                   return ret; }
+		const Fix16 ssub(const double other)  const { Fix16 ret = fix16_ssub(value, fix16_from_dbl(other));   return ret; }
+		const Fix16 ssub(const float other)   const { Fix16 ret = fix16_ssub(value, fix16_from_float(other)); return ret; }
+		const Fix16 ssub(const int16_t other) const { Fix16 ret = fix16_ssub(value, fix16_from_int(other));   return ret; }
 #endif
 
 		const Fix16 operator*(const Fix16 &other) const  { Fix16 ret = *this; ret *= other; return ret; }

@@ -1,6 +1,8 @@
 #include "tests.h"
 #include "tests_basic.h"
 #include "tests_assert.h"
+#include "tests_fract32.h"
+#include "tests_int64.h"
 #include "tests_lerp.h"
 #include "tests_log.h"
 #include "tests_macros.h"
@@ -77,20 +79,25 @@ int main(int argc, char *argv[])
         return test_staging();
 
     TEST(test_assert_near_double());
+    TEST(test_fract32());
     TEST(test_to_int());
+    TEST(test_from_float());
+    TEST(test_from_dbl());
     TEST(test_abs());
     TEST(test_add());
     TEST(test_mul());
     TEST(test_div());
     TEST(test_sub());
     TEST(test_mod());
+    TEST(test_int64());
     TEST(test_sqrt());
     TEST(test_lerp());
     TEST(test_log());
     TEST(test_macros());
     TEST(test_trig());
+    TEST(test_str_from());
 #ifndef FIXMATH_NO_ROUNDING
-    // The expected strings assume rounding
+    // Formatting and roundtrip expectations assume rounding
     TEST(test_str());
 #endif
 #endif

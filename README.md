@@ -8,6 +8,16 @@ Libfixmath implements Q16.16 format fixed point operations in C.
 
 License: <a href="http://www.opensource.org/licenses/mit-license.php">MIT</a>
 
+# Conversions
+
+`fix16_to_int` rounds to the nearest integer, ties away from zero: values from 32767.5 through `fix16_maximum` give 32768, so the range is [-32768, 32768]. A 16-bit `int` (for example AVR) cannot hold 32768, so there these values saturate to `INT_MAX` (32767); with `FIXMATH_NO_OVERFLOW` this check is omitted and such inputs must be avoided. The return type remains `int`, preserving existing `int (*)(fix16_t)` function pointers and `int` result variables without an ABI change. With `FIXMATH_NO_ROUNDING` it returns `a >> 16`, which is floor where right shift is arithmetic, and the range is [-32768, 32767].
+
+In C++, `Fix16` overloads on `fix16_t` take raw Q16.16 bits and overloads on `int16_t` take whole numbers: `Fix16(fix16_t(1))` stores raw 1, while `Fix16(int16_t(1))` stores raw 65536. Construction, assignment, arithmetic and comparison operands follow the same rule. A plain `int` argument is raw where `int32_t` is `int`, a whole number where `int16_t` is `int` (AVR), and ambiguous where neither is (GCC arm-none-eabi, where `int32_t` is `long`), so pass explicitly typed values.
+
+`operator fix16_t()` returns raw bits and `operator int16_t()` returns the whole number from `fix16_to_int`. Since `int16_t` cannot hold 32768, `operator int16_t()` returns 32767 for all values from 32767.5 up; with rounding and `FIXMATH_NO_OVERFLOW` this check is omitted and such values must be avoided.
+
+Floating operands are converted to Q16.16 before C++ comparison, as in construction, assignment and arithmetic, so distinct floating values may compare equal. `float` uses `fix16_from_float`: nearest with ties away from zero, or truncation toward zero with `FIXMATH_NO_ROUNDING`. `double` uses `fix16_from_dbl`, which rounds to nearest, ties away from zero, regardless of `FIXMATH_NO_ROUNDING`. Floating conversions require finite inputs whose scaled and rounded values fit in `fix16_t`.
+
 # Options
 
 Configuration options are compile definitions that are checked by the preprocessor with `#ifdef` and `#ifndef`.  All of these are undefined by default.
@@ -43,6 +53,8 @@ Note: will be automatically defined if `FIXMATH_OPTIMIZE_8BIT` is defined.
 
 - `#ifndef`: Use rounding. 
 - `#ifdef`: Do not use rounding.
+
+`F16()`, `F16C()` and `fix16_from_dbl()` always round to the nearest value.
 
 #### `FIXMATH_OPTIMIZE_8BIT`
 

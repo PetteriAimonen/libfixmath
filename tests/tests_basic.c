@@ -1,16 +1,77 @@
 #include "tests_basic.h"
 #include "tests.h"
+#include <float.h>
 
 int test_to_int(void)
 {
+    const fix16_t inputs[] = {0x7FFF7FFFL, fix16_minimum, 0x00008000L, -0x00008000L, 0x00007FFFL, -0x00007FFFL};
 #ifndef FIXMATH_NO_ROUNDING
-    ASSERT_EQ_INT(fix16_to_int(fix16_minimum), -32768);
-    ASSERT_EQ_INT(fix16_to_int(fix16_maximum), 32768);
-    ASSERT_EQ_INT(fix16_to_int(0x00007FFF), 0);
-    ASSERT_EQ_INT(fix16_to_int(0x00008000), 1);
-    ASSERT_EQ_INT(fix16_to_int(-0x00007FFF), 0);
-    ASSERT_EQ_INT(fix16_to_int(-0x00008000), -1);
+    const int expected[] = {32767, -32768, 1, -1, 0, 0};
+#else
+    const int expected[] = {32767, -32768, 0, -1, 0, -1};
 #endif
+    for (unsigned i = 0; i < sizeof(inputs) / sizeof(inputs[0]); i++)
+        ASSERT_EQ_INT(fix16_to_int(inputs[i]), expected[i]);
+
+    // From 32767.5 rounding gives 32768; a 16-bit int saturates to INT_MAX, unchecked with FIXMATH_NO_OVERFLOW.
+#if defined(FIXMATH_NO_ROUNDING) || (INT_MAX < 32768 && !defined(FIXMATH_NO_OVERFLOW))
+    ASSERT_EQ_INT(fix16_to_int(fix16_maximum), 32767);
+    ASSERT_EQ_INT(fix16_to_int(0x7FFF8000L), 32767);
+#elif INT_MAX >= 32768
+    ASSERT_EQ_INT(fix16_to_int(fix16_maximum), 32768);
+    ASSERT_EQ_INT(fix16_to_int(0x7FFF8000L), 32768);
+#endif
+    return 0;
+}
+
+int test_from_float(void)
+{
+    const fix16_t exact[] = {0, 1, -1, 0x007FFFFF, -0x007FFFFF,
+                             0x00800000, -0x00800000, 0x00800001, -0x00800001,
+                             0x00FFFFFF, -0x00FFFFFF, 0x7FFFFF80, fix16_minimum};
+    for (unsigned i = 0; i < sizeof(exact) / sizeof(exact[0]); i++)
+        ASSERT_EQ_INT(fix16_from_float(fix16_to_float(exact[i])), exact[i]);
+
+    // The adjacent binary32 values below and at half a raw unit.
+    ASSERT_EQ_INT(fix16_from_float(0x1.fffffep-18f), 0);
+    ASSERT_EQ_INT(fix16_from_float(-0x1.fffffep-18f), 0);
+#ifndef FIXMATH_NO_ROUNDING
+    ASSERT_EQ_INT(fix16_from_float(0x1p-17f), 1);
+    ASSERT_EQ_INT(fix16_from_float(-0x1p-17f), -1);
+    ASSERT_EQ_INT(fix16_from_float(0x1.000002p-17f), 1);
+    ASSERT_EQ_INT(fix16_from_float(-0x1.000002p-17f), -1);
+    ASSERT_EQ_INT(fix16_from_float(0x1.8p-16f), 2);
+    ASSERT_EQ_INT(fix16_from_float(-0x1.8p-16f), -2);
+#else
+    ASSERT_EQ_INT(fix16_from_float(0x1p-17f), 0);
+    ASSERT_EQ_INT(fix16_from_float(-0x1p-17f), 0);
+    ASSERT_EQ_INT(fix16_from_float(0x1.8p-16f), 1);
+    ASSERT_EQ_INT(fix16_from_float(-0x1.8p-16f), -1);
+#endif
+    return 0;
+}
+
+int test_from_dbl(void)
+{
+    // Conversion always rounds, including FIXMATH_NO_ROUNDING builds.
+    const fix16_t exact[] = {0, 1, -1, 0x007FFFFFL, -0x007FFFFFL,
+                             0x00800000L, -0x00800000L, 0x00800001L, -0x00800001L,
+                             0x00FFFFFFL, -0x00FFFFFFL, 0x7FFFFF80L, fix16_minimum};
+    for (unsigned i = 0; i < sizeof(exact) / sizeof(exact[0]); i++)
+        ASSERT_EQ_INT(fix16_from_dbl(fix16_to_dbl(exact[i])), exact[i]);
+
+    // Largest binary64/binary32 values below half a raw unit.
+#if FLT_RADIX == 2 && DBL_MANT_DIG == 53
+    ASSERT_EQ_INT(fix16_from_dbl(0x1.fffffffffffffp-18), 0);
+    ASSERT_EQ_INT(fix16_from_dbl(-0x1.fffffffffffffp-18), 0);
+#elif FLT_RADIX == 2 && DBL_MANT_DIG == 24
+    ASSERT_EQ_INT(fix16_from_dbl(0x1.fffffep-18), 0);
+    ASSERT_EQ_INT(fix16_from_dbl(-0x1.fffffep-18), 0);
+#endif
+    ASSERT_EQ_INT(fix16_from_dbl(0x1p-17), 1);
+    ASSERT_EQ_INT(fix16_from_dbl(-0x1p-17), -1);
+    ASSERT_EQ_INT(fix16_from_dbl(0x1.8p-16), 2);
+    ASSERT_EQ_INT(fix16_from_dbl(-0x1.8p-16), -2);
     return 0;
 }
 
@@ -219,6 +280,48 @@ int test_div_specific()
     return 0;
 }
 
+int test_div_boundaries()
+{
+    ASSERT_EQ_INT(fix16_div(fix16_maximum, fix16_one), fix16_maximum);
+    ASSERT_EQ_INT(fix16_div(fix16_maximum, -fix16_one), -fix16_maximum);
+    ASSERT_EQ_INT(fix16_div(-fix16_maximum, fix16_one), -fix16_maximum);
+    ASSERT_EQ_INT(fix16_div(fix16_minimum, fix16_one), fix16_minimum);
+    ASSERT_EQ_INT(fix16_div(fix16_minimum, 2 * fix16_one), -0x40000000);
+    ASSERT_EQ_INT(fix16_div(fix16_minimum, -2 * fix16_one), 0x40000000);
+    ASSERT_EQ_INT(fix16_div(fix16_minimum, fix16_minimum), fix16_one);
+    ASSERT_EQ_INT(fix16_div(fix16_maximum, fix16_maximum), fix16_one);
+    ASSERT_EQ_INT(fix16_div(fix16_minimum, -(fix16_one + 1)), 0x7FFF8000);
+    ASSERT_EQ_INT(fix16_div(fix16_minimum, 0x100000), -0x08000000);
+
+    // The seed fraction puts this quotient just below the rounding tie.
+    ASSERT_EQ_INT(fix16_div(25, 0x10AAAB), 1);
+    ASSERT_EQ_INT(fix16_div(-25, 0x10AAAB), -1);
+    ASSERT_EQ_INT(fix16_div(25, -0x10AAAB), -1);
+    ASSERT_EQ_INT(fix16_div(-25, -0x10AAAB), 1);
+
+#ifndef FIXMATH_NO_ROUNDING
+    ASSERT_EQ_INT(fix16_div(fix16_maximum, fix16_one + 1), 0x7FFF8000);
+    ASSERT_EQ_INT(fix16_div(fix16_maximum, 0x100001), 0x07FFFF80);
+    ASSERT_EQ_INT(fix16_div(fix16_maximum, 2 * fix16_one), 0x40000000);
+    ASSERT_EQ_INT(fix16_div(fix16_maximum, -2 * fix16_one), -0x40000000);
+    ASSERT_EQ_INT(fix16_div(fix16_maximum, fix16_minimum), -fix16_one);
+#else
+    ASSERT_EQ_INT(fix16_div(fix16_maximum, fix16_one + 1), 0x7FFF7FFF);
+    ASSERT_EQ_INT(fix16_div(fix16_maximum, 0x100001), 0x07FFFF7F);
+    ASSERT_EQ_INT(fix16_div(fix16_maximum, 2 * fix16_one), 0x3FFFFFFF);
+    ASSERT_EQ_INT(fix16_div(fix16_maximum, -2 * fix16_one), -0x3FFFFFFF);
+    ASSERT_EQ_INT(fix16_div(fix16_maximum, fix16_minimum), -(fix16_one - 1));
+#endif
+
+#ifndef FIXMATH_NO_OVERFLOW
+    ASSERT_EQ_INT(fix16_div(fix16_maximum, fix16_one / 2), fix16_overflow);
+    ASSERT_EQ_INT(fix16_div(-fix16_maximum, fix16_one / 2), fix16_overflow);
+    ASSERT_EQ_INT(fix16_div(fix16_minimum, -fix16_one), fix16_overflow);
+#endif
+
+    return 0;
+}
+
 int test_div_short()
 {
     for (unsigned i = 0; i < TESTCASES_COUNT; ++i)
@@ -258,6 +361,7 @@ int test_div_short()
 int test_div(void)
 {
     TEST(test_div_specific());
+    TEST(test_div_boundaries());
     TEST(test_div_short());
     return 0;
 }

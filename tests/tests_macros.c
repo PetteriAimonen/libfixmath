@@ -1,5 +1,6 @@
 #include "tests_macros.h"
 #include "tests.h"
+#include <float.h>
 
 #define DO_TEST(i, m)                                         \
     do                                                        \
@@ -10,6 +11,19 @@
 
 int test_macros()
 {
+    // F16 must remain usable in static initializers and preserve exact integers.
+    static const fix16_t constants[] = {F16(128.0000152587890625), F16(-128.0000152587890625),
+                                        F16(0.00000762939453125), F16(-0.00000762939453125)};
+    const fix16_t expected[] = {8388609L, -8388609L, 1, -1};
+    for (unsigned i = 0; i < sizeof(constants) / sizeof(constants[0]); i++)
+        ASSERT_EQ_INT(constants[i], expected[i]);
+#if FLT_RADIX == 2 && DBL_MANT_DIG == 53
+    ASSERT_EQ_INT(F16(0x1.fffffffffffffp-18), 0);
+    ASSERT_EQ_INT(F16(-0x1.fffffffffffffp-18), 0);
+#elif FLT_RADIX == 2 && DBL_MANT_DIG == 24
+    ASSERT_EQ_INT(F16(0x1.fffffep-18), 0);
+    ASSERT_EQ_INT(F16(-0x1.fffffep-18), 0);
+#endif
     DO_TEST(1, 234);
     DO_TEST(0, 0);
     DO_TEST(1, 0);
