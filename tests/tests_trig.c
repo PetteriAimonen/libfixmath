@@ -181,6 +181,9 @@ static int test_sin_cos_tan_accuracy(void)
     for (unsigned i = 0; i < TESTCASES_COUNT; ++i)
         if (check_sin_cos_tan(testcases[i]))
             return 1;
+    // Cosine must be even with both rounding and truncation.
+    ASSERT_EQ_INT(fix16_cos(17809259), fix16_cos(-17809259));
+    ASSERT_EQ_INT(fix16_cos(215461180), fix16_cos(-215461180));
     // Volatile calls keep the const attributes from removing the cache checks.
     fix16_t (*volatile sin_call)(fix16_t) = fix16_sin;
     fix16_t (*volatile cos_call)(fix16_t) = fix16_cos;

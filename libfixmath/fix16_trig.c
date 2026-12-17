@@ -60,16 +60,20 @@ fix16_t fix16_sin_parabola(fix16_t inAngle)
 	return retval;
 }
 
-// Reduce inAngle + inPhase / 256 raw in 1/256-raw units, where 2*pi is 105414357.07,
-// so the fold to [-pi, pi] and the reflection to [-pi/2, pi/2] round only once.
-static fix16_t _fix16_sin(fix16_t inAngle, int32_t inPhase)
+// Keep 1/256-raw units until after folding, including the fractional part of each turn.
+static int32_t reduce_angle(fix16_t inAngle)
 {
 	int32_t turns = inAngle / 411775; // |turns| <= 5215
-	int32_t angle = (inAngle % 411775) * 256 + inPhase + turns * 10991 / 256; // 411775 raw - 2*pi ~= 10991 / 65536 raw
+	int32_t angle = (inAngle % 411775) * 256 + turns * 10991 / 256; // 411775 raw - 2*pi ~= 10991 / 65536 raw
 	if(angle > 52707179)
 		angle -= 105414357;
 	else if(angle < -52707179)
 		angle += 105414357;
+	return angle;
+}
+
+static fix16_t _fix16_sin(int32_t angle)
+{
 	if(angle > 26353589)
 		angle = 52707179 - angle;
 	else if(angle < -26353589)
@@ -77,7 +81,7 @@ static fix16_t _fix16_sin(fix16_t inAngle, int32_t inPhase)
 	#ifndef FIXMATH_NO_ROUNDING
 	angle += angle < 0 ? -128 : 128;
 	#endif
-	inAngle = angle / 256;
+	fix16_t inAngle = angle / 256;
 	fix16_t tempAngle = inAngle;
 
 	#ifdef FIXMATH_SIN_LUT
@@ -132,12 +136,13 @@ static fix16_t _fix16_sin(fix16_t inAngle, int32_t inPhase)
 
 fix16_t fix16_sin(fix16_t inAngle)
 {
-	return _fix16_sin(inAngle, 0);
+	return _fix16_sin(reduce_angle(inAngle));
 }
 
 fix16_t fix16_cos(fix16_t inAngle)
 {
-	return _fix16_sin(inAngle, 26353589); // pi/2 in 1/256-raw units
+	// cos(x) = sin(pi/2 - |x|). Take the magnitude only after reduction.
+	return _fix16_sin(26353589 - fix16_abs(reduce_angle(inAngle)));
 }
 
 fix16_t fix16_tan(fix16_t inAngle)
