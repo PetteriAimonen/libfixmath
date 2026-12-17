@@ -142,20 +142,25 @@ fix16_t fix16_cos(fix16_t inAngle)
 
 fix16_t fix16_tan(fix16_t inAngle)
 {
-	#ifndef FIXMATH_NO_OVERFLOW
-	fix16_t sine = fix16_sin(inAngle), cosine = fix16_cos(inAngle);
-	if(cosine == 0)
+	fix16_t numerator, denominator = fix16_cos(inAngle);
+	if(fix16_abs(denominator) <= 256)
 	{
-		uint32_t magnitude = inAngle < 0 ? -(uint32_t)inAngle : (uint32_t)inAngle;
-		uint32_t pole = 2 * (magnitude / 205887) + 1;
-		// Farey neighbors 1498345671/14555 < pi/2 (raw) < 1877075573/18234 contain no
-		// fraction with denominator <= 20861, so this upper bound has the same ceil at every odd pole.
-		uint32_t boundary = pole * 102944 - pole * 5323 / 18234; // ceil(pole * 1877075573 / 18234)
-		return ((inAngle < 0) == (magnitude >= boundary)) ? fix16_maximum : fix16_minimum;
+		// Near a pole, cot(d) differs from 1/d by less than 0.002.
+		// Keep the distance in 1/18234 raw units until division, rather than rounding cosine.
+		uint32_t magnitude = fix_abs(inAngle);
+		int32_t periods = magnitude / fix16_pi;
+		int32_t remainder = magnitude % fix16_pi;
+		// pi is fix16_pi + 3794/9117 raw to within 1.3e-9 raw.
+		denominator = (fix16_pi - 2 * remainder) * 9117 + (2 * periods + 1) * 3794;
+		numerator = (inAngle < 0 ? -fix16_one : fix16_one) * 18234;
 	}
-	return fix16_sdiv(sine, cosine);
+	else
+		numerator = fix16_sin(inAngle);
+
+	#ifndef FIXMATH_NO_OVERFLOW
+	return fix16_sdiv(numerator, denominator);
 	#else
-	return fix16_div(fix16_sin(inAngle), fix16_cos(inAngle));
+	return fix16_div(numerator, denominator);
 	#endif
 }
 

@@ -68,11 +68,33 @@ int test_tan_boundaries(void)
     ASSERT_NEAR_DOUBLE(1.0, fix16_to_dbl(result_pi4), 0.1,
                        "tan(π/4) should be ~1");
 
+    // Representable tangents on both sides of a pole, including distant turns.
+    const fix16_t angles[] = {102688, 102941, 102946, 103199, 17809259, 1498345669, 1498345674};
+    const double values[] = {256.290960, 24200.235404, -28594.276834, -256.708738, 26250.103807, 32767.251764, -21845.665875};
+    for (size_t i = 0; i < sizeof(angles) / sizeof(angles[0]); ++i)
+    {
+        ASSERT_NEAR_DOUBLE(values[i], fix16_to_dbl(fix16_tan(angles[i])), 0.25, "tan at raw %ld", (long)angles[i]);
+        ASSERT_NEAR_DOUBLE(-values[i], fix16_to_dbl(fix16_tan(-angles[i])), 0.25, "tan at raw %ld", (long)-angles[i]);
+    }
+
+    // Outside the pole approximation, use ordinary division even with truncation.
+    const fix16_t outside[] = {102685, 103201};
+    const double references[] = {253.318959, -254.713251};
+    for (size_t i = 0; i < sizeof(outside) / sizeof(outside[0]); ++i)
+    {
+        fix16_t cosine = fix16_cos(outside[i]);
+        ASSERT_EQ_INT(fix16_abs(cosine) > 256, 1);
+        fix16_t tangent = fix16_tan(outside[i]);
+        ASSERT_EQ_INT(tangent, fix16_div(fix16_sin(outside[i]), cosine));
+        // Near the cutoff, truncating fast sine can lose two raw units in the positive cosine.
+        ASSERT_NEAR_DOUBLE(references[i], fix16_to_dbl(tangent), references[i] > 0 ? 2.0 : 0.5, "tan at raw %ld", (long)outside[i]);
+    }
+
     // Saturate on the correct side of a pole, even when cosine rounds to zero.
 #ifndef FIXMATH_NO_OVERFLOW
-    const fix16_t poles[] = {102943, 102944, 308831, 308832, 16573937, 378729902, 1498345671, 1498345672};
+    const fix16_t poles[] = {102943, 102944, 308831, 308832, 16573937, 378729902, 1498345671, 1498345672, 1498345673};
     const fix16_t expected[] = {fix16_maximum, fix16_minimum, fix16_maximum, fix16_minimum,
-                               fix16_minimum, fix16_minimum, fix16_maximum, fix16_minimum};
+                               fix16_minimum, fix16_minimum, fix16_maximum, fix16_minimum, fix16_minimum};
     for (size_t i = 0; i < sizeof(poles) / sizeof(poles[0]); ++i)
     {
         ASSERT_EQ_INT(fix16_tan(poles[i]), expected[i]);
