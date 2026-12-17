@@ -236,22 +236,29 @@ int test_atan2_boundaries(void)
 
 static int test_sin_parabola_domain(void)
 {
-    // Reduction must not feed an out-of-domain angle into the polynomial.
+    // Angles folded to [-pi/2, pi/2] in raw units, computed independently with full-precision pi.
     const fix16_t inputs[] = {
         fix16_pi + 1, -fix16_pi - 1, fix16_pi * 2, -fix16_pi * 2,
-        fix16_pi * 3, -fix16_pi * 3, fix16_minimum, fix16_maximum
+        fix16_pi * 3, -fix16_pi * 3, fix16_minimum, fix16_maximum, 2058871000, 2147403458
     };
+#ifndef FIXMATH_NO_ROUNDING
+    const fix16_t reduced[] = {-1, 1, -1, 1, 1, -1, -77898, 77897, -3161, -2292};
+#else
+    const fix16_t reduced[] = {0, 0, 0, 0, 1, -1, -77897, 77896, -3161, -2292};
+#endif
     for (size_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); ++i)
-    {
-        fix16_t reduced = inputs[i] % (fix16_pi * 2);
-        if (reduced > fix16_pi)
-            reduced -= fix16_pi * 2;
-        else if (reduced < -fix16_pi)
-            reduced += fix16_pi * 2;
-        ASSERT_EQ_INT(fix16_sin_parabola(inputs[i]), fix16_sin_parabola(reduced));
-    }
-    ASSERT_EQ_INT(fix16_sin_parabola(fix16_pi * 2), 0);
-    ASSERT_EQ_INT(fix16_sin_parabola(-fix16_pi * 2), 0);
+        ASSERT_EQ_INT(fix16_sin_parabola(inputs[i]), fix16_sin_parabola(reduced[i]));
+
+    // Evaluate the two parabola approximations at the true phase, in raw units.
+#ifdef FIXMATH_FAST_SIN
+    const double expected = -3963.482137;
+#else
+    const double expected = -3125.631882;
+#endif
+    ASSERT_NEAR_DOUBLE(expected, (double)fix16_sin_parabola(2058871000), 3.0, "parabola at a large angle");
+    ASSERT_EQ_INT(fix16_sin_parabola(0), 0);
+    ASSERT_EQ_INT(fix16_sin_parabola(fix16_pi >> 1), fix16_one);
+    ASSERT_EQ_INT(fix16_sin_parabola(-(fix16_pi >> 1)), -fix16_one);
     return 0;
 }
 

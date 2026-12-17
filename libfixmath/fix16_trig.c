@@ -20,14 +20,33 @@ static fix16_t _fix16_atan_cache_value[4096] = { 0 };
 #endif
 
 
+// Keep 1/256-raw units until after folding, including the fractional part of each turn.
+static int32_t reduce_angle(fix16_t inAngle)
+{
+	int32_t turns = inAngle / 411775; // |turns| <= 5215
+	int32_t angle = (inAngle % 411775) * 256 + turns * 10991 / 256; // 411775 raw - 2*pi ~= 10991 / 65536 raw
+	if(angle > 52707179)
+		angle -= 105414357;
+	else if(angle < -52707179)
+		angle += 105414357;
+	return angle;
+}
+
+static fix16_t fold_angle(int32_t angle)
+{
+	if(angle > 26353589)
+		angle = 52707179 - angle;
+	else if(angle < -26353589)
+		angle = -52707179 - angle;
+	#ifndef FIXMATH_NO_ROUNDING
+	angle += angle < 0 ? -128 : 128;
+	#endif
+	return angle / 256;
+}
+
 fix16_t fix16_sin_parabola(fix16_t inAngle)
 {
-	// The polynomial is only valid on [-pi, pi].
-	inAngle %= (fix16_pi << 1);
-	if (inAngle > fix16_pi)
-		inAngle -= (fix16_pi << 1);
-	else if (inAngle < -fix16_pi)
-		inAngle += (fix16_pi << 1);
+	inAngle = fold_angle(reduce_angle(inAngle));
 
 	fix16_t abs_inAngle, retval;
 	fix16_t mask;
@@ -57,31 +76,12 @@ fix16_t fix16_sin_parabola(fix16_t inAngle)
 	/* So improve its precision by adding some x^4 component to retval */
 	retval += fix16_mul(X4_CORRECTION_COMPONENT, fix16_mul(retval, abs_retval) - retval );
 	#endif
-	return retval;
-}
-
-// Keep 1/256-raw units until after folding, including the fractional part of each turn.
-static int32_t reduce_angle(fix16_t inAngle)
-{
-	int32_t turns = inAngle / 411775; // |turns| <= 5215
-	int32_t angle = (inAngle % 411775) * 256 + turns * 10991 / 256; // 411775 raw - 2*pi ~= 10991 / 65536 raw
-	if(angle > 52707179)
-		angle -= 105414357;
-	else if(angle < -52707179)
-		angle += 105414357;
-	return angle;
+	return fix16_clamp(retval, -fix16_one, fix16_one);
 }
 
 static fix16_t _fix16_sin(int32_t angle)
 {
-	if(angle > 26353589)
-		angle = 52707179 - angle;
-	else if(angle < -26353589)
-		angle = -52707179 - angle;
-	#ifndef FIXMATH_NO_ROUNDING
-	angle += angle < 0 ? -128 : 128;
-	#endif
-	fix16_t inAngle = angle / 256;
+	fix16_t inAngle = fold_angle(angle);
 	fix16_t tempAngle = inAngle;
 
 	#ifdef FIXMATH_SIN_LUT
