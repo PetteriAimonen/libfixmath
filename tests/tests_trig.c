@@ -1,5 +1,6 @@
 #include "tests_trig.h"
 #include "tests.h"
+#include <float.h>
 #include <stdio.h>
 
 /* Test fix16_asin boundary cases */
@@ -67,21 +68,133 @@ int test_tan_boundaries(void)
     ASSERT_NEAR_DOUBLE(1.0, fix16_to_dbl(result_pi4), 0.1,
                        "tan(π/4) should be ~1");
 
-    /* tan(π/2) is undefined (approaches ±∞)
-     * The function should handle this gracefully - either return
-     * fix16_overflow, fix16_maximum, or clamp to a large value.
-     * It should NOT crash or return garbage.
-     */
-    fix16_t pi_2 = (fix16_pi >> 1);
-    fix16_t result_pi2 = fix16_tan(pi_2);
-    /* Just verify it returns something "large" or overflow indicator */
-    printf("  tan(π/2) = %f (checking for graceful handling)\n", fix16_to_dbl(result_pi2));
-    /* We accept any large value or overflow - just not a crash */
+    // Representable tangents on both sides of a pole, including distant turns.
+    const fix16_t angles[] = {102688, 102941, 102946, 103199, 17809259, 1498345669, 1498345674};
+    const double values[] = {256.290960, 24200.235404, -28594.276834, -256.708738, 26250.103807, 32767.251764, -21845.665875};
+    for (size_t i = 0; i < sizeof(angles) / sizeof(angles[0]); ++i)
+    {
+        ASSERT_NEAR_DOUBLE(values[i], fix16_to_dbl(fix16_tan(angles[i])), 0.25, "tan at raw %ld", (long)angles[i]);
+        ASSERT_NEAR_DOUBLE(-values[i], fix16_to_dbl(fix16_tan(-angles[i])), 0.25, "tan at raw %ld", (long)-angles[i]);
+    }
 
-    /* tan(-π/2) should also be handled gracefully */
-    fix16_t result_neg_pi2 = fix16_tan(-pi_2);
-    printf("  tan(-π/2) = %f (checking for graceful handling)\n", fix16_to_dbl(result_neg_pi2));
+    // Outside the pole approximation, use ordinary division even with truncation.
+    const fix16_t outside[] = {102685, 103201};
+    const double references[] = {253.318959, -254.713251};
+    for (size_t i = 0; i < sizeof(outside) / sizeof(outside[0]); ++i)
+    {
+        fix16_t cosine = fix16_cos(outside[i]);
+        ASSERT_EQ_INT(fix16_abs(cosine) > 256, 1);
+        fix16_t tangent = fix16_tan(outside[i]);
+        ASSERT_EQ_INT(tangent, fix16_div(fix16_sin(outside[i]), cosine));
+        // Near the cutoff, truncating fast sine can lose two raw units in the positive cosine.
+        ASSERT_NEAR_DOUBLE(references[i], fix16_to_dbl(tangent), references[i] > 0 ? 2.0 : 0.5, "tan at raw %ld", (long)outside[i]);
+    }
 
+    // Saturate on the correct side of a pole, even when cosine rounds to zero.
+#ifndef FIXMATH_NO_OVERFLOW
+    const fix16_t poles[] = {102943, 102944, 308831, 308832, 16573937, 378729902, 1498345671, 1498345672, 1498345673};
+    const fix16_t expected[] = {fix16_maximum, fix16_minimum, fix16_maximum, fix16_minimum,
+                               fix16_minimum, fix16_minimum, fix16_maximum, fix16_minimum, fix16_minimum};
+    for (size_t i = 0; i < sizeof(poles) / sizeof(poles[0]); ++i)
+    {
+        ASSERT_EQ_INT(fix16_tan(poles[i]), expected[i]);
+        ASSERT_EQ_INT(fix16_tan(-poles[i]), expected[i] == fix16_maximum ? fix16_minimum : fix16_maximum);
+    }
+#endif
+
+    return 0;
+}
+
+// Error bounds in raw units that hold for every input
+#if defined(FIXMATH_SIN_LUT)
+#define SIN_EPS 2
+#elif defined(FIXMATH_FAST_SIN)
+#define SIN_EPS 32
+#else
+#define SIN_EPS 4
+#endif
+
+static int check_sin_cos_tan(fix16_t a)
+{
+    fix16_t s = fix16_sin(a), c = fix16_cos(a);
+    ASSERT_EQ_INT(fix16_clamp(s, -fix16_one, fix16_one), s);
+    ASSERT_EQ_INT(fix16_clamp(c, -fix16_one, fix16_one), c);
+#if DBL_MANT_DIG < 32
+    if (a < -16777216 || a > 16777216)
+    {
+        // A 24-bit double loses input phase here. Independent 65-digit references
+        // are in 1/256-raw units; the extra unit keeps the same strict tolerances.
+        static const int32_t refs[][4] = {
+            {fix16_maximum, 15566751, 6257096, 0},
+            {fix16_minimum, -15566846, 6256859, 0},
+            {831858892, 15137844, 7233301, 0},
+            {574794913, -10184797, 13332100, -12816626},
+            {2147272293, -14991306, -7532312, 0},
+            {-469161054, -12715563, -10944836, 19491545},
+            {-961611615, -16371726, -3666275, 0},
+            {1841960234, 16518031, 2937623, 0},
+            {1992698389, 16213829, -4311234, 0},
+            {520485404, 516010, 16769279, 516255},
+            {560523116, 16720832, 1374319, 0},
+            {-2094993050, 16376462, -3645062, 0},
+            {-876897543, 5776920, -15751259, -6153200},
+            {-67813629, 15446829, -6547552, 0},
+            {2146227091, 12765150, 10886962, 19671574},
+            {509861939, 16131101, 4611133, 0},
+            {-1073573657, -15446842, 6547522, 0}
+        };
+        size_t i;
+        for (i = 0; i < sizeof(refs) / sizeof(refs[0]); ++i)
+        {
+            if (refs[i][0] != a)
+                continue;
+            ASSERT_EQ_INT(delta(s * 256, refs[i][1]) + 1 < (int32_t)SIN_EPS * 256, 1);
+            ASSERT_EQ_INT(delta(c * 256, refs[i][2]) + 1 < (int32_t)SIN_EPS * 256, 1);
+            if (refs[i][2] <= -8388608 || refs[i][2] >= 8388608)
+            {
+                fix16_t t = fix16_tan(a);
+                ASSERT_EQ_INT(fix16_clamp(t, -2 * fix16_one, 2 * fix16_one), t);
+                ASSERT_EQ_INT(delta(t * 256, refs[i][3]) + 1 < (int32_t)(6 * SIN_EPS) * 256, 1);
+            }
+            return 0;
+        }
+        ASSERT_EQ_INT(i < sizeof(refs) / sizeof(refs[0]), 1);
+    }
+#endif
+    double fa = fix16_to_dbl(a);
+    ASSERT_NEAR_DOUBLE(sin(fa), fix16_to_dbl(s), fix16_to_dbl(SIN_EPS), "sin(%f)", fa);
+    ASSERT_NEAR_DOUBLE(cos(fa), fix16_to_dbl(c), fix16_to_dbl(SIN_EPS), "cos(%f)", fa);
+    // With |cos| >= 1/2, the quotient amplifies their errors less than 6 times.
+    if (fabs(cos(fa)) >= 0.5)
+        ASSERT_NEAR_DOUBLE(tan(fa), fix16_to_dbl(fix16_tan(a)),
+                           fix16_to_dbl(6 * SIN_EPS), "tan(%f)", fa);
+    return 0;
+}
+
+static int test_sin_cos_tan_accuracy(void)
+{
+    // Both sides of k * pi / 2 for k = 1..4, where reduction switches branches
+    const fix16_t edges[] = {102943, 102944, 205887, 205888, 308831, 308832, 411774, 411775};
+    for (size_t i = 0; i < sizeof(edges) / sizeof(edges[0]); ++i)
+        if (check_sin_cos_tan(edges[i]) || check_sin_cos_tan(-edges[i]))
+            return 1;
+    for (unsigned i = 0; i < TESTCASES_COUNT; ++i)
+        if (check_sin_cos_tan(testcases[i]))
+            return 1;
+    // Cosine must be even with both rounding and truncation.
+    ASSERT_EQ_INT(fix16_cos(17809259), fix16_cos(-17809259));
+    ASSERT_EQ_INT(fix16_cos(215461180), fix16_cos(-215461180));
+    // Volatile calls keep the const attributes from removing the cache checks.
+    fix16_t (*volatile sin_call)(fix16_t) = fix16_sin;
+    fix16_t (*volatile cos_call)(fix16_t) = fix16_cos;
+    // These principal inputs differ by 131072 raw and collide in the sine cache.
+    for (fix16_t a = -98304; a <= -32768; a += 32768)
+    {
+        fix16_t c = cos_call(a), s = sin_call(a);
+        (void)sin_call(a + 131072);
+        ASSERT_EQ_INT(sin_call(a), s);
+        ASSERT_EQ_INT(cos_call(a), c);
+    }
     return 0;
 }
 
@@ -121,11 +234,41 @@ int test_atan2_boundaries(void)
     return 0;
 }
 
+static int test_sin_parabola_domain(void)
+{
+    // Angles folded to [-pi/2, pi/2] in raw units, computed independently with full-precision pi.
+    const fix16_t inputs[] = {
+        fix16_pi + 1, -fix16_pi - 1, fix16_pi * 2, -fix16_pi * 2,
+        fix16_pi * 3, -fix16_pi * 3, fix16_minimum, fix16_maximum, 2058871000, 2147403458
+    };
+#ifndef FIXMATH_NO_ROUNDING
+    const fix16_t reduced[] = {-1, 1, -1, 1, 1, -1, -77898, 77897, -3161, -2292};
+#else
+    const fix16_t reduced[] = {0, 0, 0, 0, 1, -1, -77897, 77896, -3161, -2292};
+#endif
+    for (size_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); ++i)
+        ASSERT_EQ_INT(fix16_sin_parabola(inputs[i]), fix16_sin_parabola(reduced[i]));
+
+    // Evaluate the two parabola approximations at the true phase, in raw units.
+#ifdef FIXMATH_FAST_SIN
+    const double expected = -3963.482137;
+#else
+    const double expected = -3125.631882;
+#endif
+    ASSERT_NEAR_DOUBLE(expected, (double)fix16_sin_parabola(2058871000), 3.0, "parabola at a large angle");
+    ASSERT_EQ_INT(fix16_sin_parabola(0), 0);
+    ASSERT_EQ_INT(fix16_sin_parabola(fix16_pi >> 1), fix16_one);
+    ASSERT_EQ_INT(fix16_sin_parabola(-(fix16_pi >> 1)), -fix16_one);
+    return 0;
+}
+
 int test_trig(void)
 {
+    TEST(test_sin_parabola_domain());
     TEST(test_asin_boundaries());
     TEST(test_acos_boundaries());
     TEST(test_tan_boundaries());
+    TEST(test_sin_cos_tan_accuracy());
     TEST(test_atan2_boundaries());
     return 0;
 }

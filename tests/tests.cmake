@@ -1,4 +1,4 @@
-file(GLOB tests-srcs tests/*.c tests/*.h)
+file(GLOB tests-srcs CONFIGURE_DEPENDS tests/*.c tests/*.h)
 
 enable_language(CXX)
 set(CMAKE_CXX_STANDARD 11)

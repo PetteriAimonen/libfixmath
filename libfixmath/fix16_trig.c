@@ -20,8 +20,34 @@ static fix16_t _fix16_atan_cache_value[4096] = { 0 };
 #endif
 
 
+// Keep 1/256-raw units until after folding, including the fractional part of each turn.
+static int32_t reduce_angle(fix16_t inAngle)
+{
+	int32_t turns = inAngle / 411775; // |turns| <= 5215
+	int32_t angle = (inAngle % 411775) * 256 + turns * 10991 / 256; // 411775 raw - 2*pi ~= 10991 / 65536 raw
+	if(angle > 52707179)
+		angle -= 105414357;
+	else if(angle < -52707179)
+		angle += 105414357;
+	return angle;
+}
+
+static fix16_t fold_angle(int32_t angle)
+{
+	if(angle > 26353589)
+		angle = 52707179 - angle;
+	else if(angle < -26353589)
+		angle = -52707179 - angle;
+	#ifndef FIXMATH_NO_ROUNDING
+	angle += angle < 0 ? -128 : 128;
+	#endif
+	return angle / 256;
+}
+
 fix16_t fix16_sin_parabola(fix16_t inAngle)
 {
+	inAngle = fold_angle(reduce_angle(inAngle));
+
 	fix16_t abs_inAngle, retval;
 	fix16_t mask;
 	#ifndef FIXMATH_FAST_SIN
@@ -50,34 +76,21 @@ fix16_t fix16_sin_parabola(fix16_t inAngle)
 	/* So improve its precision by adding some x^4 component to retval */
 	retval += fix16_mul(X4_CORRECTION_COMPONENT, fix16_mul(retval, abs_retval) - retval );
 	#endif
-	return retval;
+	return fix16_clamp(retval, -fix16_one, fix16_one);
 }
 
-fix16_t fix16_sin(fix16_t inAngle)
+static fix16_t _fix16_sin(int32_t angle)
 {
-	fix16_t tempAngle = inAngle % (fix16_pi << 1);
+	fix16_t inAngle = fold_angle(angle);
+	fix16_t tempAngle = inAngle;
 
 	#ifdef FIXMATH_SIN_LUT
 	if(tempAngle < 0)
-		tempAngle += (fix16_pi << 1);
-
-	fix16_t tempOut;
-	if(tempAngle >= fix16_pi) {
-		tempAngle -= fix16_pi;
-		if(tempAngle >= (fix16_pi >> 1))
-			tempAngle = fix16_pi - tempAngle;
-		tempOut = -(tempAngle >= _fix16_sin_lut_count ? fix16_one : _fix16_sin_lut[tempAngle]);
-	} else {
-		if(tempAngle >= (fix16_pi >> 1))
-			tempAngle = fix16_pi - tempAngle;
-		tempOut = (tempAngle >= _fix16_sin_lut_count ? fix16_one : _fix16_sin_lut[tempAngle]);
-	}
+		tempAngle = -tempAngle;
+	fix16_t tempOut = (tempAngle >= _fix16_sin_lut_count ? fix16_one : _fix16_sin_lut[tempAngle]);
+	if(inAngle < 0)
+		tempOut = -tempOut;
 	#else
-	if(tempAngle > fix16_pi)
-		tempAngle -= (fix16_pi << 1);
-	else if(tempAngle < -fix16_pi)
-		tempAngle += (fix16_pi << 1);
-
 	#ifndef FIXMATH_NO_CACHE
 	fix16_t tempIndex = ((inAngle >> 5) & 0x00000FFF);
 	if(_fix16_sin_cache_index[tempIndex] == inAngle)
@@ -86,7 +99,7 @@ fix16_t fix16_sin(fix16_t inAngle)
 
 	fix16_t tempAngleSq = fix16_mul(tempAngle, tempAngle);
 
-	#ifndef FIXMATH_FAST_SIN // Most accurate version, accurate to ~2.1%
+	#ifndef FIXMATH_FAST_SIN // Taylor series through x^11 on [-pi/2, pi/2].
 	fix16_t tempOut = tempAngle;
 	tempAngle = fix16_mul(tempAngle, tempAngleSq);
 	tempOut -= (tempAngle / 6);
@@ -98,13 +111,19 @@ fix16_t fix16_sin(fix16_t inAngle)
 	tempOut += (tempAngle / 362880);
 	tempAngle = fix16_mul(tempAngle, tempAngleSq);
 	tempOut -= (tempAngle / 39916800);
-	#else // Fast implementation, runs at 159% the speed of above 'accurate' version with an slightly lower accuracy of ~2.3%
+	#else // Lower-degree polynomial for the approximate fast path.
 	fix16_t tempOut;
 	tempOut = fix16_mul(-13, tempAngleSq) + 546;
 	tempOut = fix16_mul(tempOut, tempAngleSq) - 10923;
 	tempOut = fix16_mul(tempOut, tempAngleSq) + 65536;
 	tempOut = fix16_mul(tempOut, tempAngle);
 	#endif
+
+	// Rounding may step just past 1 near pi/2.
+	if(tempOut > fix16_one)
+		tempOut = fix16_one;
+	else if(tempOut < -fix16_one)
+		tempOut = -fix16_one;
 
 	#ifndef FIXMATH_NO_CACHE
 	_fix16_sin_cache_index[tempIndex] = inAngle;
@@ -115,19 +134,38 @@ fix16_t fix16_sin(fix16_t inAngle)
 	return tempOut;
 }
 
+fix16_t fix16_sin(fix16_t inAngle)
+{
+	return _fix16_sin(reduce_angle(inAngle));
+}
+
 fix16_t fix16_cos(fix16_t inAngle)
 {
-	if (inAngle > fix16_maximum - (fix16_pi >> 1))
-		inAngle -= fix16_pi << 1;
-	return fix16_sin(inAngle + (fix16_pi >> 1));
+	// cos(x) = sin(pi/2 - |x|). Take the magnitude only after reduction.
+	return _fix16_sin(26353589 - fix16_abs(reduce_angle(inAngle)));
 }
 
 fix16_t fix16_tan(fix16_t inAngle)
 {
+	fix16_t numerator, denominator = fix16_cos(inAngle);
+	if(fix16_abs(denominator) <= 256)
+	{
+		// Near a pole, cot(d) differs from 1/d by less than 0.002.
+		// Keep the distance in 1/18234 raw units until division, rather than rounding cosine.
+		uint32_t magnitude = fix_abs(inAngle);
+		int32_t periods = magnitude / fix16_pi;
+		int32_t remainder = magnitude % fix16_pi;
+		// pi is fix16_pi + 3794/9117 raw to within 1.3e-9 raw.
+		denominator = (fix16_pi - 2 * remainder) * 9117 + (2 * periods + 1) * 3794;
+		numerator = (inAngle < 0 ? -fix16_one : fix16_one) * 18234;
+	}
+	else
+		numerator = fix16_sin(inAngle);
+
 	#ifndef FIXMATH_NO_OVERFLOW
-	return fix16_sdiv(fix16_sin(inAngle), fix16_cos(inAngle));
+	return fix16_sdiv(numerator, denominator);
 	#else
-	return fix16_div(fix16_sin(inAngle), fix16_cos(inAngle));
+	return fix16_div(numerator, denominator);
 	#endif
 }
 
