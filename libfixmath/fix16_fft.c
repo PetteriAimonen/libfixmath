@@ -55,6 +55,28 @@ static void four_point_dft(INPUT_TYPE *input, unsigned input_stride,
     imag[3] = x1 - x3;
 }
 
+#if !defined(FIXMATH_NO_64BIT) && !defined(FIXMATH_OPTIMIZE_8BIT)
+static inline fix16_t _fix16_fft_mul(fix16_t a, fix16_t b)
+{
+    int64_t product = (int64_t)a * b;
+#if !defined(FIXMATH_NO_OVERFLOW) || !defined(FIXMATH_NO_ROUNDING)
+    int64_t neg = (product < 0) ? -1 : 0;
+#endif
+#ifndef FIXMATH_NO_OVERFLOW
+    if ((product >> 47) != neg)
+        return fix16_overflow;
+#endif
+#ifdef FIXMATH_NO_ROUNDING
+    return (fix16_t)(product >> 16);
+#else
+    product += neg;
+    return (fix16_t)((product >> 16) + ((product & 0x8000) >> 15));
+#endif
+}
+#else
+#define _fix16_fft_mul(a, b) fix16_mul((a), (b))
+#endif
+
 // Mix N blocksize-sized transforms pairwise together to get N/2 2*blocksize-sized transforms.
 static void butterfly(fix16_t *real, fix16_t *imag, unsigned blocksize, unsigned blockpairs)
 {
@@ -70,8 +92,8 @@ static void butterfly(fix16_t *real, fix16_t *imag, unsigned blocksize, unsigned
         for (j = 0; j < blockpairs; j++)
         {
             // Get the odd-indexed tranform and multiply by sine
-            fix16_t re = fix16_mul(rp[blocksize], c) - fix16_mul(ip[blocksize], s);
-            fix16_t im = fix16_mul(ip[blocksize], c) + fix16_mul(rp[blocksize], s);
+            fix16_t re = _fix16_fft_mul(rp[blocksize], c) - _fix16_fft_mul(ip[blocksize], s);
+            fix16_t im = _fix16_fft_mul(ip[blocksize], c) + _fix16_fft_mul(rp[blocksize], s);
             
             // Update the transforms
             rp[blocksize] = rp[0] - re;
@@ -132,17 +154,66 @@ void fix16_fft(INPUT_TYPE *input, fix16_t *real, fix16_t *imag, unsigned transfo
         four_point_dft(input + INPUT_INDEX(rbit_n(i, log_length - 2)), transform_length / 4, real + 4*i, imag + 4*i);
     }
 
-    for (i = 2; i < (unsigned) log_length; i++)
+#ifndef FIXMATH_FFT_NO_TWIDDLE_TABLE
+    unsigned half = transform_length >> 1;
+    if (half <= 512 && log_length >= 3)
     {
-        butterfly(real, imag, 1 << i, transform_length / (2 << i));
+        fix16_t tw_c[512];
+        fix16_t tw_s[512];
+        unsigned half_shift = (unsigned)(log_length - 1);
+        for (i = 0; i < half; i++)
+        {
+            fix16_t angle = (fix16_t)(((uint32_t)fix16_pi * i) >> half_shift);
+            tw_c[i] = fix16_cos(angle);
+            tw_s[i] = -fix16_sin(angle);
+        }
+
+        for (i = 2; i < (unsigned)log_length; i++)
+        {
+            unsigned blocksize = 1u << i;
+            unsigned stride = blocksize << 1;
+            unsigned blockpairs = transform_length / stride;
+            unsigned tw_step = half / blocksize;
+            unsigned bp, bi;
+            for (bp = 0; bp < blockpairs; bp++)
+            {
+                fix16_t *re_lo = real + bp * stride;
+                fix16_t *re_hi = re_lo + blocksize;
+                fix16_t *im_lo = imag + bp * stride;
+                fix16_t *im_hi = im_lo + blocksize;
+                for (bi = 0; bi < blocksize; bi++)
+                {
+                    fix16_t c = tw_c[bi * tw_step];
+                    fix16_t s = tw_s[bi * tw_step];
+                    fix16_t ro = re_hi[bi];
+                    fix16_t io = im_hi[bi];
+                    fix16_t re = _fix16_fft_mul(ro, c) - _fix16_fft_mul(io, s);
+                    fix16_t im = _fix16_fft_mul(io, c) + _fix16_fft_mul(ro, s);
+                    fix16_t r0 = re_lo[bi];
+                    fix16_t i0 = im_lo[bi];
+                    re_hi[bi] = r0 - re;
+                    im_hi[bi] = i0 - im;
+                    re_lo[bi] = r0 + re;
+                    im_lo[bi] = i0 + im;
+                }
+            }
+        }
+    }
+    else
+#endif
+    {
+        for (i = 2; i < (unsigned) log_length; i++)
+        {
+            butterfly(real, imag, 1 << i, transform_length / (2 << i));
+        }
     }
     
 #ifdef OUTPUT_SCALE
     fix16_t scale = OUTPUT_SCALE(transform_length);
     for (i = 0; i < transform_length; i++)
     {
-        real[i] = fix16_mul(real[i], scale);
-        imag[i] = fix16_mul(imag[i], scale);
+        real[i] = _fix16_fft_mul(real[i], scale);
+        imag[i] = _fix16_fft_mul(imag[i], scale);
     }
 #endif
 }
