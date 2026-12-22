@@ -24,7 +24,7 @@
 #endif
 
 #ifndef INPUT_CONVERT
-#define INPUT_CONVERT(x) ((x) << 8)
+#define INPUT_CONVERT(x) ((fix16_t)((uint32_t)(x) << 8))
 #endif
 
 #ifndef INPUT_INDEX
@@ -56,19 +56,24 @@ static void four_point_dft(INPUT_TYPE *input, unsigned input_stride,
 }
 
 // Mix N blocksize-sized transforms pairwise together to get N/2 2*blocksize-sized transforms.
-static void butterfly(fix16_t *real, fix16_t *imag, unsigned blocksize, unsigned blockpairs)
+static void butterfly(fix16_t *real, fix16_t *imag, unsigned blocksize, unsigned length)
 {
     unsigned i, j;
+    fix16_t angle = 0;
+    const fix16_t angle_step = fix16_pi / blocksize;
+    const unsigned angle_remainder = fix16_pi % blocksize;
+    unsigned remainder = 0;
+
     for (i = 0; i < blocksize; i++)
     {
-        fix16_t angle = fix16_pi * i / blocksize;
         fix16_t c = fix16_cos(angle);
         fix16_t s = -fix16_sin(angle);
         
-        fix16_t *rp = real + i;
-        fix16_t *ip = imag + i;
-        for (j = 0; j < blockpairs; j++)
+        for (j = i; j < length; j += blocksize * 2)
         {
+            fix16_t *rp = real + j;
+            fix16_t *ip = imag + j;
+
             // Get the odd-indexed tranform and multiply by sine
             fix16_t re = fix16_mul(rp[blocksize], c) - fix16_mul(ip[blocksize], s);
             fix16_t im = fix16_mul(ip[blocksize], c) + fix16_mul(rp[blocksize], s);
@@ -78,9 +83,15 @@ static void butterfly(fix16_t *real, fix16_t *imag, unsigned blocksize, unsigned
             ip[blocksize] = ip[0] - im;
             rp[0] += re;
             ip[0] += im;
-            
-            rp += blocksize * 2;
-            ip += blocksize * 2;
+        }
+
+        // Carry the fractional step to preserve floor(pi * i / blocksize).
+        angle += angle_step;
+        remainder += angle_remainder;
+        if (remainder >= blocksize)
+        {
+            remainder -= blocksize;
+            angle++;
         }
     }
 }
@@ -103,7 +114,7 @@ static uint32_t rbit_32(uint32_t x)
 // Reverse bits in an n-bit number.
 static uint32_t rbit_n(uint32_t x, unsigned n)
 {
-    return rbit_32(x << (32 - n));
+    return n ? rbit_32(x << (32 - n)) : 0;
 }
 
 // Base-2 integer logarithm
@@ -120,11 +131,12 @@ static int ilog2(unsigned x)
 
 // Compute a transform of the real-valued input array, and store results in two arrays.
 // Size of each array is the same as transform_length.
-// Transform length must be a power of two and atleast 4.
+// Transform length must be a power of two and at least 4.
+// Intermediate sums must fit in fix16_t before output scaling.
 void fix16_fft(INPUT_TYPE *input, fix16_t *real, fix16_t *imag, unsigned transform_length)
 {
     int log_length = ilog2(transform_length);
-    transform_length = 1 << log_length;
+    transform_length = 1u << log_length;
 
     unsigned i;
     for (i = 0; i < transform_length / 4; i++)
@@ -134,7 +146,7 @@ void fix16_fft(INPUT_TYPE *input, fix16_t *real, fix16_t *imag, unsigned transfo
 
     for (i = 2; i < (unsigned) log_length; i++)
     {
-        butterfly(real, imag, 1 << i, transform_length / (2 << i));
+        butterfly(real, imag, 1u << i, transform_length);
     }
     
 #ifdef OUTPUT_SCALE

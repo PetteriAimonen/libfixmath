@@ -4,6 +4,7 @@
 #include "tests_fract32.h"
 #include "tests_int64.h"
 #include "tests_exp.h"
+#include "tests_fft.h"
 #include "tests_lerp.h"
 #include "tests_log.h"
 #include "tests_macros.h"
@@ -94,6 +95,7 @@ int main(int argc, char *argv[])
     TEST(test_sqrt());
     TEST(test_lerp());
     TEST(test_exp());
+    TEST(test_fft());
     TEST(test_log());
     TEST(test_macros());
     TEST(test_trig());
