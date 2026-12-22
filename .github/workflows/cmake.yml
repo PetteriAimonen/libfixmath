@@ -9,6 +9,36 @@ env:
   BUILD_TYPE: Release
 
 jobs:
+  avr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install AVR tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y gcc-avr avr-libc gdb-avr
+
+    - name: Run tests with 16-bit int
+      shell: bash
+      run: |
+        run_avr() {
+          echo "Testing ATmega64 $*"
+          avr-gcc -mmcu=atmega64 -Os -std=gnu11 -Werror=shift-count-overflow -I. -Itests \
+            -DFIXMATH_NO_CACHE -DFIXMATH_NO_64BIT "$@" \
+            tests/avr/main.c tests/tests_{int64,log}.c libfixmath/*.c \
+            -Wl,-u,vfprintf -lprintf_flt -lm -o tests.elf
+          timeout 30s avr-run tests.elf | tee avr.log
+          grep -Eq '^PASS[[:space:]]*$' avr.log
+        }
+
+        # OPTIMIZE_8BIT selects software division. Also exercise the CLZ-based divider.
+        run_avr
+        run_avr -DFIXMATH_NO_ROUNDING
+        run_avr -DFIXMATH_OPTIMIZE_8BIT
+        run_avr -DFIXMATH_OPTIMIZE_8BIT -DFIXMATH_NO_ROUNDING
+
   build:
     # The CMake configure and build commands are platform agnostic and should work equally
     # well on Windows or Mac.  You can convert this to a matrix build if you need
