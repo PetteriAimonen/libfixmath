@@ -1,0 +1,36 @@
+name: Embedded resources
+
+on:
+  - push
+  - pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  resources:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        path: current
+        persist-credentials: false
+
+    - uses: actions/checkout@v4
+      if: github.event_name == 'pull_request'
+      with:
+        ref: ${{ github.event.pull_request.base.sha }}
+        path: base
+        persist-credentials: false
+
+    - name: Install cross compilers
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends gcc-avr avr-libc gcc-arm-none-eabi libnewlib-arm-none-eabi
+
+    - name: Compare object sizes and stack frames
+      shell: bash
+      run: >-
+        python3 current/tests/embedded_resources.py ${{ github.event_name == 'pull_request' && 'base' || '' }}
+        | tee -a "$GITHUB_STEP_SUMMARY"
