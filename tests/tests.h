@@ -39,18 +39,27 @@ extern unsigned stack_depth;
         --stack_depth;                                                \
     } while (0)
 
+// avr-libc stops formatting at a variable field width (%*s).
+static inline void assertion_failed(void)
+{
+    fflush(stdout);
+    fflush(stderr);
+    fputs("\033[31;1m FAILED:\033[22;39m", stderr);
+    for (unsigned i = 0; i < stack_depth; i++)
+        fputc(' ', stderr);
+}
+
 #define ASSERT_NEAR_DOUBLE(a, b, eps, ...)                                   \
     do                                                                       \
     {                                                                        \
         if (!(delta((a), (b)) < (eps)))                                      \
         {                                                                    \
-            fflush(stdout);                                                  \
-            fflush(stderr);                                                  \
+            assertion_failed();                                              \
             fprintf(stderr,                                                  \
-                    "\033[31;1m FAILED:\033[22;39m%*sASSERT_NEAR a: %f, b: " \
+                    "ASSERT_NEAR a: %f, b: "                                 \
                     "%f, eps: %f\033[0m at: %s(), " __FILE__                 \
                     ":" STR2(__LINE__) "\n",                                 \
-                    stack_depth, "", (a), (b), (eps), __func__);             \
+                    (a), (b), (eps), __func__);                              \
             fprintf(stdout, "        %*s", stack_depth, "");                 \
             fprintf(stdout, __VA_ARGS__);                                    \
             return 1;                                                        \
@@ -62,12 +71,11 @@ extern unsigned stack_depth;
     {                                                                        \
         if ((a) != (b))                                                      \
         {                                                                    \
-            fflush(stdout);                                                  \
-            fflush(stderr);                                                  \
+            assertion_failed();                                              \
             fprintf(stderr,                                                  \
-                    "\033[31;1m FAILED:\033[22;39m%*sASSERT_EQ a: %ld, b: "  \
+                    "ASSERT_EQ a: %ld, b: "                                  \
                     "%ld\033[0m at: %s(), " __FILE__ ":" STR2(__LINE__) "\n", \
-                    stack_depth, "", (long)(a), (long)(b), __func__);                    \
+                    (long)(a), (long)(b), __func__);                         \
             return 1;                                                        \
         }                                                                    \
     } while (0)
