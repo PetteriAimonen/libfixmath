@@ -20,11 +20,45 @@ static fix16_t _fix16_atan_cache_value[4096] = { 0 };
 #endif
 
 
+#if !defined(FIXMATH_NO_64BIT) && !defined(FIXMATH_OPTIMIZE_8BIT)
+static inline int32_t _fix16_div256_trunc_i32(int32_t x)
+{
+	uint32_t ax = (x < 0) ? (0u - (uint32_t)x) : (uint32_t)x;
+	uint32_t q  = ax >> 8;
+	return (x < 0) ? (int32_t)(0u - q) : (int32_t)q;
+}
+
+static inline fix16_t _fix16_trig_mul_no_ovf(fix16_t a, fix16_t b)
+{
+	int64_t prod = (int64_t)a * b;
+#ifdef FIXMATH_NO_ROUNDING
+	return (fix16_t)(prod >> 16);
+#else
+	if (prod < 0)
+		prod--;
+	return (fix16_t)((prod >> 16) + ((prod & 0x8000LL) >> 15));
+#endif
+}
+
+static inline int32_t _fix16_barrett_div_i32(int32_t x, uint32_t mul_k, unsigned shift_k)
+{
+	uint32_t ax = (x < 0) ? (0u - (uint32_t)x) : (uint32_t)x;
+	uint32_t q  = (uint32_t)(((uint64_t)ax * mul_k) >> shift_k);
+	return (x < 0) ? (int32_t)(0u - q) : (int32_t)q;
+}
+#endif
+
 // Keep 1/256-raw units until after folding, including the fractional part of each turn.
 static int32_t reduce_angle(fix16_t inAngle)
 {
+#if !defined(FIXMATH_NO_64BIT) && !defined(FIXMATH_OPTIMIZE_8BIT)
+	int32_t turns = _fix16_barrett_div_i32(inAngle, 2734259989UL, 50u); // |turns| <= 5215
+	int32_t rem   = inAngle - turns * 411775;
+	int32_t angle = rem * 256 + _fix16_div256_trunc_i32(turns * 10991); // 411775 raw - 2*pi ~= 10991 / 65536 raw
+#else
 	int32_t turns = inAngle / 411775; // |turns| <= 5215
 	int32_t angle = (inAngle % 411775) * 256 + turns * 10991 / 256; // 411775 raw - 2*pi ~= 10991 / 65536 raw
+#endif
 	if(angle > 52707179)
 		angle -= 105414357;
 	else if(angle < -52707179)
@@ -41,7 +75,11 @@ static fix16_t fold_angle(int32_t angle)
 	#ifndef FIXMATH_NO_ROUNDING
 	angle += angle < 0 ? -128 : 128;
 	#endif
+#if !defined(FIXMATH_NO_64BIT) && !defined(FIXMATH_OPTIMIZE_8BIT)
+	return _fix16_div256_trunc_i32(angle);
+#else
 	return angle / 256;
+#endif
 }
 
 fix16_t fix16_sin_parabola(fix16_t inAngle)
@@ -97,9 +135,23 @@ static fix16_t _fix16_sin(int32_t angle)
 		return _fix16_sin_cache_value[tempIndex];
 	#endif
 
+	#ifndef FIXMATH_FAST_SIN // Taylor series through x^9 on [-pi/2, pi/2].
+	/* Note: |tempAngle| <= 102944 (~pi/2), so |x^11| <= 9414819 < 39916800
+	 * and the x^11 / 11! term is identically 0 in Q16.16.
+	 */
+	#if !defined(FIXMATH_NO_64BIT) && !defined(FIXMATH_OPTIMIZE_8BIT)
+	fix16_t tempAngleSq = _fix16_trig_mul_no_ovf(tempAngle, tempAngle);
+	fix16_t tempOut = tempAngle;
+	tempAngle = _fix16_trig_mul_no_ovf(tempAngle, tempAngleSq);
+	tempOut -= _fix16_barrett_div_i32(tempAngle, 715827883UL, 32u); // / 6
+	tempAngle = _fix16_trig_mul_no_ovf(tempAngle, tempAngleSq);
+	tempOut += _fix16_barrett_div_i32(tempAngle, 35791395UL, 32u);  // / 120
+	tempAngle = _fix16_trig_mul_no_ovf(tempAngle, tempAngleSq);
+	tempOut -= _fix16_barrett_div_i32(tempAngle, 13634817UL, 36u);  // / 5040
+	tempAngle = _fix16_trig_mul_no_ovf(tempAngle, tempAngleSq);
+	tempOut += _fix16_barrett_div_i32(tempAngle, 3029960UL, 40u);   // / 362880
+	#else
 	fix16_t tempAngleSq = fix16_mul(tempAngle, tempAngle);
-
-	#ifndef FIXMATH_FAST_SIN // Taylor series through x^11 on [-pi/2, pi/2].
 	fix16_t tempOut = tempAngle;
 	tempAngle = fix16_mul(tempAngle, tempAngleSq);
 	tempOut -= (tempAngle / 6);
@@ -109,9 +161,9 @@ static fix16_t _fix16_sin(int32_t angle)
 	tempOut -= (tempAngle / 5040);
 	tempAngle = fix16_mul(tempAngle, tempAngleSq);
 	tempOut += (tempAngle / 362880);
-	tempAngle = fix16_mul(tempAngle, tempAngleSq);
-	tempOut -= (tempAngle / 39916800);
+	#endif
 	#else // Lower-degree polynomial for the approximate fast path.
+	fix16_t tempAngleSq = fix16_mul(tempAngle, tempAngle);
 	fix16_t tempOut;
 	tempOut = fix16_mul(-13, tempAngleSq) + 546;
 	tempOut = fix16_mul(tempOut, tempAngleSq) - 10923;
@@ -153,8 +205,13 @@ fix16_t fix16_tan(fix16_t inAngle)
 		// Near a pole, cot(d) differs from 1/d by less than 0.002.
 		// Keep the distance in 1/18234 raw units until division, rather than rounding cosine.
 		uint32_t magnitude = fix_abs(inAngle);
+		#if !defined(FIXMATH_NO_64BIT) && !defined(FIXMATH_OPTIMIZE_8BIT)
+		int32_t periods = (int32_t)(((uint64_t)magnitude * 2734266629ULL) >> 49);
+		int32_t remainder = (int32_t)(magnitude - (uint32_t)periods * (uint32_t)fix16_pi);
+		#else
 		int32_t periods = magnitude / fix16_pi;
 		int32_t remainder = magnitude % fix16_pi;
+		#endif
 		// pi is fix16_pi + 3794/9117 raw to within 1.3e-9 raw.
 		denominator = (fix16_pi - 2 * remainder) * 9117 + (2 * periods + 1) * 3794;
 		numerator = (inAngle < 0 ? -fix16_one : fix16_one) * 18234;
@@ -198,7 +255,7 @@ fix16_t fix16_acos(fix16_t x)
 
 fix16_t fix16_atan2(fix16_t inY , fix16_t inX)
 {
-	fix16_t abs_inY, mask, angle, r, r_3;
+	fix16_t abs_inY, angle, r, r_3;
 
 	/* Handle the singularity at (0, 0).
 	 * IEEE 754-2008 specifies that atan2(±0, ±0) should return specific values,
@@ -216,41 +273,41 @@ fix16_t fix16_atan2(fix16_t inY , fix16_t inX)
 		return _fix16_atan_cache_value[hash];
 	#endif
 
-	fix16_t x = inX, y = inY;
+	fix16_t x = inX;
 	uint32_t abs_x = inX < 0 ? 0u - (uint32_t)inX : (uint32_t)inX;
 	uint32_t abs_y = inY < 0 ? 0u - (uint32_t)inY : (uint32_t)inY;
 	/* Scale large coordinates to keep sums representable. */
 	if (abs_x > (uint32_t)fix16_maximum
 		|| abs_y > (uint32_t)fix16_maximum - abs_x)
 	{
-		if (abs_x / 2 + abs_y / 2 > (uint32_t)fix16_maximum)
-		{
-			x /= 4;
-			y /= 4;
-		}
-		else
-		{
-			x /= 2;
-			y /= 2;
-		}
+		unsigned shift = ((abs_x >> 1) + (abs_y >> 1) > (uint32_t)fix16_maximum) ? 2u : 1u;
+		abs_x >>= shift;
+		abs_y >>= shift;
+		x = (inX < 0) ? (fix16_t)(0u - abs_x) : (fix16_t)abs_x;
 	}
 
-	/* Absolute y */
-	mask = (y >> (sizeof(fix16_t)*CHAR_BIT-1));
-	abs_inY = (y + mask) ^ mask;
+	abs_inY = (fix16_t)abs_y;
 
 	if (inX >= 0)
 	{
-		r = fix16_div( (x - abs_inY), (x + abs_inY));
-		r_3 = fix16_mul(fix16_mul(r, r),r);
-		angle = fix16_mul(0x00003240 , r_3) - fix16_mul(0x0000FB50,r) + PI_DIV_4;
-	} else {
-		r = fix16_div( (x + abs_inY), (abs_inY - x));
-		r_3 = fix16_mul(fix16_mul(r, r),r);
-		angle = fix16_mul(0x00003240 , r_3)
-			- fix16_mul(0x0000FB50,r)
-			+ THREE_PI_DIV_4;
+		r = fix16_div((x - abs_inY), (x + abs_inY));
 	}
+	else
+	{
+		r = fix16_div((x + abs_inY), (abs_inY - x));
+	}
+	#if !defined(FIXMATH_NO_64BIT) && !defined(FIXMATH_OPTIMIZE_8BIT)
+	/* |r| <= fix16_one, so none of these products can overflow. */
+	r_3 = _fix16_trig_mul_no_ovf(_fix16_trig_mul_no_ovf(r, r), r);
+	angle = _fix16_trig_mul_no_ovf(0x00003240, r_3)
+		- _fix16_trig_mul_no_ovf(0x0000FB50, r)
+		+ (inX >= 0 ? PI_DIV_4 : THREE_PI_DIV_4);
+	#else
+	r_3 = fix16_mul(fix16_mul(r, r), r);
+	angle = fix16_mul(0x00003240, r_3)
+		- fix16_mul(0x0000FB50, r)
+		+ (inX >= 0 ? PI_DIV_4 : THREE_PI_DIV_4);
+	#endif
 	if (inY < 0)
 	{
 		angle = -angle;

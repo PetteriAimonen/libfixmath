@@ -1,4 +1,5 @@
 #include "fix16.h"
+#include "fix16_clz.h"
 #ifdef __KERNEL__
 #include <linux/types.h>
 #define uint_fast8_t uint8_t
@@ -14,6 +15,66 @@ static fix16_t _fix16_exp_cache_value[4096]  = { 0 };
 
 
 
+#if !defined(FIXMATH_NO_64BIT) && !defined(FIXMATH_OPTIMIZE_8BIT)
+/* Division-free positive Q16.16 exponential for 0 <= mag <= 681390.
+ * Computes the exact same Q28 range reduction and Taylor sum as the fallback
+ * loop, using Barrett multiply-shift in place of runtime divisions.
+ */
+static fix16_t _fix16_exp_pos(uint32_t mag)
+{
+	static const uint32_t inv[9] = {
+		2147483648UL, 1431655766UL, 1073741824UL,
+		 858993460UL,  715827883UL,  613566757UL,
+		 536870912UL,  477218589UL,  429496730UL
+	};
+	const uint64_t ln2 = 186065279ULL;
+	uint64_t k = ((uint64_t)mag * 6196328019ULL) >> 48;
+	uint32_t rem = (uint32_t)(((uint64_t)mag << 12) - k * ln2);
+	uint_fast8_t shift = (uint_fast8_t)(14u - (unsigned)k);
+
+	uint32_t term = rem;
+	uint32_t sum = ((uint32_t)1 << 28) + term;
+	uint_fast8_t i;
+
+	for (i = 0; i < 9; i++)
+	{
+		uint32_t t;
+#ifdef FIXMATH_NO_ROUNDING
+		if (i < 6)
+		{
+			t = (uint32_t)(((uint64_t)(term >> 12) * rem) >> 16)
+			  + (uint32_t)(((uint64_t)(term & 0xFFFu) * rem) >> 28);
+		}
+		else
+		{
+			/* For i >= 6 (n >= 8), term < 4096 so (term >> 12) == 0. */
+			t = (uint32_t)(((uint64_t)term * rem) >> 28);
+		}
+#else
+		if (i < 6)
+		{
+			t = (uint32_t)(((uint64_t)(term >> 12) * rem + 0x8000ULL) >> 16)
+			  + (uint32_t)(((uint64_t)(term & 0xFFFu) * rem + 0x8000ULL) >> 28);
+		}
+		else
+		{
+			/* For i >= 6 (n >= 8), term < 4096 so (term >> 12) == 0. */
+			t = (uint32_t)(((uint64_t)term * rem + 0x8000ULL) >> 28);
+		}
+		t += (i + 2u) >> 1;
+#endif
+		term = (uint32_t)(((uint64_t)t * inv[i]) >> 32);
+		sum += term;
+	}
+
+	sum <<= 2;
+#ifndef FIXMATH_NO_ROUNDING
+	sum += ((uint32_t)1 << shift) >> 1;
+#endif
+	return (fix16_t)(sum >> shift);
+}
+#endif
+
 fix16_t fix16_exp(fix16_t inValue) {
 	if(inValue == 0        ) return fix16_one;
 	if(inValue == fix16_one) return fix16_e;
@@ -23,7 +84,7 @@ fix16_t fix16_exp(fix16_t inValue) {
 	// Use exp(x) = exp(x/2)^2 to avoid overflow in the reciprocal calculation.
 	if (inValue < -fix16_from_int(10))
 	{
-		fix16_t half = fix16_exp(inValue / 2);
+		fix16_t half = fix16_exp(-(fix16_t)((0u - (uint32_t)inValue) >> 1));
 		return fix16_mul(half, half);
 	}
 
@@ -44,7 +105,10 @@ fix16_t fix16_exp(fix16_t inValue) {
 	// and exp(-x) = 1/exp(x).
 	bool neg = (inValue < 0);
 	if (neg) inValue = -inValue;
-            
+
+#if !defined(FIXMATH_NO_64BIT) && !defined(FIXMATH_OPTIMIZE_8BIT)
+	fix16_t result = _fix16_exp_pos((uint32_t)inValue);
+#else
 	// Reduce x = k*ln(2) + r in Q28 so that r keeps its precision through
 	// the final 2^k scaling. The input limits give k <= 14.
 	const uint32_t ln2 = 186065279;
@@ -80,6 +144,7 @@ fix16_t fix16_exp(fix16_t inValue) {
 	sum += ((uint32_t)1 << shift) >> 1;
 	#endif
 	fix16_t result = sum >> shift;
+#endif
             
 	if (neg) result = fix16_div(fix16_one, result);
             
@@ -111,28 +176,48 @@ fix16_t fix16_log(fix16_t inValue)
 		scaling += fix16_from_int(4);
 	}
 	
+#if !defined(__AVR__) && !defined(FIXMATH_OPTIMIZE_8BIT) && !defined(FIXMATH_NO_HARD_DIVISION)
+	if (inValue < fix16_one)
+	{
+		// Powers of two normalize exactly; multiplying tiny inputs by e^4 loses precision.
+		uint8_t s = (uint8_t)(fix16_clz32((uint32_t)inValue) - 15u);
+		inValue = (fix16_t)((uint32_t)inValue << s);
+		scaling -= (fix16_t)s * 45426; // ln(2) in Q16; at most 16 shifts accumulate <1.5 raw units.
+	}
+#else
 	while (inValue < fix16_one)
 	{
 		// Powers of two normalize exactly; multiplying tiny inputs by e^4 loses precision.
 		inValue *= 2;
 		scaling -= 45426; // ln(2) in Q16; at most 16 shifts accumulate <1.5 raw units.
 	}
-	
-	do
+#endif
+
+	// Iteration 0: fix16_exp(fix16_from_int(2)) == 484249 in both rounded and unrounded modes.
+	{
+		const fix16_t exp_2 = 484249L;
+		delta = fix16_div(inValue - exp_2, exp_2);
+		if (delta > fix16_from_int(3))
+			delta = fix16_from_int(3);
+		guess += delta;
+		count = 1;
+	}
+
+	while ((count < 11) && ((delta > 1) || (delta < -1)))
 	{
 		// Solving e(x) = y using Newton's method
 		// f(x) = e(x) - y
 		// f'(x) = e(x)
 		fix16_t e = fix16_exp(guess);
 		delta = fix16_div(inValue - e, e);
-		
+
 		// It's unlikely that logarithm is very large, so avoid overshooting.
 		if (delta > fix16_from_int(3))
 			delta = fix16_from_int(3);
-		
+
 		guess += delta;
-	} while ((count++ < 10)
-		&& ((delta > 1) || (delta < -1)));
+		count++;
+	}
 	
 	return guess + scaling;
 }
@@ -168,6 +253,28 @@ static fix16_t fix16__log2_inner(fix16_t x)
 	if(x == 0) return (result << 16);
 
 	uint_fast8_t i;
+#if !defined(FIXMATH_NO_64BIT) && !defined(FIXMATH_OPTIMIZE_8BIT)
+	uint64_t xv = (uint64_t)(uint32_t)x;
+	for(i = 16; i > 0; i--)
+	{
+		#ifdef FIXMATH_NO_ROUNDING
+		uint64_t sq = (xv * xv) >> 16;
+		#else
+		uint64_t sq = (xv * xv + 0x8000ULL) >> 16;
+		#endif
+		int ge = (sq >= (uint64_t)fix16_from_int(2));
+		result = (fix16_t)(((uint32_t)result << 1) | (uint32_t)ge);
+		#ifdef FIXMATH_NO_ROUNDING
+		xv = ge ? (sq >> 1) : sq;
+		#else
+		xv = ge ? ((sq >> 1) + (sq & 1ULL)) : sq;
+		#endif
+	}
+	#ifndef FIXMATH_NO_ROUNDING
+		if(((xv * xv + 0x8000ULL) >> 16) >= (uint64_t)fix16_from_int(2))
+			result++;
+	#endif
+#else
 	for(i = 16; i > 0; i--)
 	{
 		x = fix16_mul(x, x);
@@ -182,6 +289,7 @@ static fix16_t fix16__log2_inner(fix16_t x)
 		x = fix16_mul(x, x);
 		if(x >= fix16_from_int(2)) result++;
 	#endif
+#endif
 	
 	return result;
 }
@@ -208,6 +316,11 @@ fix16_t fix16_log2(fix16_t x)
 	// Normalize small inputs without forming an overflowing reciprocal.
 	if (x < fix16_one)
 	{
+#if !defined(__AVR__) && !defined(FIXMATH_OPTIMIZE_8BIT) && !defined(FIXMATH_NO_HARD_DIVISION)
+		uint8_t s = (uint8_t)(fix16_clz32((uint32_t)x) - 15u);
+		x = (fix16_t)((uint32_t)x << s);
+		return fix16__log2_inner(x) - (fix16_t)((uint32_t)s << 16);
+#else
 		fix16_t offset = 0;
 		while (x < fix16_one)
 		{
@@ -215,6 +328,7 @@ fix16_t fix16_log2(fix16_t x)
 			offset -= fix16_one;
 		}
 		return fix16__log2_inner(x) + offset;
+#endif
 	}
 
 	// If input >= 1, just proceed as normal.

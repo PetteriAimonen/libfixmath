@@ -184,6 +184,19 @@ static int test_sin_cos_tan_accuracy(void)
     // Cosine must be even with both rounding and truncation.
     ASSERT_EQ_INT(fix16_cos(17809259), fix16_cos(-17809259));
     ASSERT_EQ_INT(fix16_cos(215461180), fix16_cos(-215461180));
+#if !defined(FIXMATH_FAST_SIN) && !defined(FIXMATH_SIN_LUT)
+    // Preserve exact rounding behavior across 64-bit, 32-bit, and 8-bit mul modes.
+#if defined(FIXMATH_OPTIMIZE_8BIT) && defined(FIXMATH_NO_ROUNDING)
+    ASSERT_EQ_INT(fix16_sin(-2954), -2954);
+    ASSERT_EQ_INT(fix16_tan(105898L), -1452463L);
+#elif defined(FIXMATH_NO_ROUNDING)
+    ASSERT_EQ_INT(fix16_sin(-2954), -2953);
+    ASSERT_EQ_INT(fix16_tan(105898L), -1452955L);
+#else
+    ASSERT_EQ_INT(fix16_sin(-2954), -2953);
+    ASSERT_EQ_INT(fix16_tan(105898L), -1452977L);
+#endif
+#endif
     // Volatile calls keep the const attributes from removing the cache checks.
     fix16_t (*volatile sin_call)(fix16_t) = fix16_sin;
     fix16_t (*volatile cos_call)(fix16_t) = fix16_cos;
@@ -230,6 +243,26 @@ int test_atan2_boundaries(void)
     fix16_t result_00 = fix16_atan2(0, 0);
     ASSERT_NEAR_DOUBLE(0.0, fix16_to_dbl(result_00), 0.001,
                        "atan2(0, 0) should return 0");
+
+    /* Large-coordinate scaling paths (>> 1 and >> 2), including fix16_minimum. */
+    ASSERT_NEAR_DOUBLE(fix16_to_dbl(PI_DIV_4),
+                       fix16_to_dbl(fix16_atan2(fix16_maximum, fix16_maximum)),
+                       0.01, "atan2(max, max) should be π/4");
+    ASSERT_NEAR_DOUBLE(fix16_to_dbl(-THREE_PI_DIV_4),
+                       fix16_to_dbl(fix16_atan2(fix16_minimum, fix16_minimum)),
+                       0.01, "atan2(min, min) should be -3π/4");
+    ASSERT_NEAR_DOUBLE(fix16_to_dbl(-PI_DIV_4),
+                       fix16_to_dbl(fix16_atan2(fix16_minimum, fix16_maximum)),
+                       0.01, "atan2(min, max) should be -π/4");
+    ASSERT_NEAR_DOUBLE(fix16_to_dbl(THREE_PI_DIV_4),
+                       fix16_to_dbl(fix16_atan2(fix16_maximum, fix16_minimum)),
+                       0.01, "atan2(max, min) should be 3π/4");
+    ASSERT_NEAR_DOUBLE(fix16_to_dbl(-pi_2),
+                       fix16_to_dbl(fix16_atan2(fix16_minimum, 0)),
+                       0.01, "atan2(min, 0) should be -π/2");
+    ASSERT_NEAR_DOUBLE(fix16_to_dbl(pi),
+                       fix16_to_dbl(fix16_atan2(0, fix16_minimum)),
+                       0.01, "atan2(0, min) should be π");
 
     return 0;
 }
