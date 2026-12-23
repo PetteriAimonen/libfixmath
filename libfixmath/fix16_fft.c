@@ -35,6 +35,18 @@
 #define OUTPUT_SCALE(transform_size)    (fix16_one * 256 / transform_size)
 #endif
 
+// Optional precomputed twiddle-table acceleration (OFF by default).
+// Define FIXMATH_FFT_TWIDDLE_TABLE to precompute cos/sin once per transform
+// for sizes up to 2 * FIXMATH_FFT_TWIDDLE_MAX_HALF (1024 points by default).
+// When enabled, fix16_fft() can reserve up to
+// 2 * FIXMATH_FFT_TWIDDLE_MAX_HALF * sizeof(fix16_t) bytes on the stack
+// (4096 bytes by default); larger transforms fall back to butterfly().
+#ifdef FIXMATH_FFT_TWIDDLE_TABLE
+#ifndef FIXMATH_FFT_TWIDDLE_MAX_HALF
+#define FIXMATH_FFT_TWIDDLE_MAX_HALF 512
+#endif
+#endif
+
 // Fast calculation of DFT for a 4-point signal. Based on the simplicity
 // of 4-point sinewave.
 static void four_point_dft(INPUT_TYPE *input, unsigned input_stride,
@@ -55,6 +67,20 @@ static void four_point_dft(INPUT_TYPE *input, unsigned input_stride,
     imag[3] = x1 - x3;
 }
 
+static inline void butterfly_step(fix16_t *rp, fix16_t *ip, unsigned blocksize,
+                                  fix16_t c, fix16_t s)
+{
+    // Get the odd-indexed transform and multiply by sine
+    fix16_t re = fix16_mul(rp[blocksize], c) - fix16_mul(ip[blocksize], s);
+    fix16_t im = fix16_mul(ip[blocksize], c) + fix16_mul(rp[blocksize], s);
+
+    // Update the transforms
+    rp[blocksize] = rp[0] - re;
+    ip[blocksize] = ip[0] - im;
+    rp[0] += re;
+    ip[0] += im;
+}
+
 // Mix N blocksize-sized transforms pairwise together to get N/2 2*blocksize-sized transforms.
 static void butterfly(fix16_t *real, fix16_t *imag, unsigned blocksize, unsigned length)
 {
@@ -71,18 +97,7 @@ static void butterfly(fix16_t *real, fix16_t *imag, unsigned blocksize, unsigned
         
         for (j = i; j < length; j += blocksize * 2)
         {
-            fix16_t *rp = real + j;
-            fix16_t *ip = imag + j;
-
-            // Get the odd-indexed tranform and multiply by sine
-            fix16_t re = fix16_mul(rp[blocksize], c) - fix16_mul(ip[blocksize], s);
-            fix16_t im = fix16_mul(ip[blocksize], c) + fix16_mul(rp[blocksize], s);
-            
-            // Update the transforms
-            rp[blocksize] = rp[0] - re;
-            ip[blocksize] = ip[0] - im;
-            rp[0] += re;
-            ip[0] += im;
+            butterfly_step(real + j, imag + j, blocksize, c, s);
         }
 
         // Carry the fractional step to preserve floor(pi * i / blocksize).
@@ -95,6 +110,54 @@ static void butterfly(fix16_t *real, fix16_t *imag, unsigned blocksize, unsigned
         }
     }
 }
+
+#if defined(FIXMATH_FFT_TWIDDLE_TABLE) && (FIXMATH_FFT_TWIDDLE_MAX_HALF >= 4)
+// Precompute the half-transform twiddle factors once and run all butterfly stages sequentially.
+static void butterfly_twiddle(fix16_t *real, fix16_t *imag, unsigned length, unsigned log_length)
+{
+    fix16_t tw_c[FIXMATH_FFT_TWIDDLE_MAX_HALF];
+    fix16_t tw_s[FIXMATH_FFT_TWIDDLE_MAX_HALF];
+    unsigned half = length >> 1;
+    unsigned i;
+    fix16_t angle = 0;
+    const fix16_t angle_step = fix16_pi / half;
+    const unsigned angle_remainder = fix16_pi % half;
+    unsigned remainder = 0;
+
+    for (i = 0; i < half; i++)
+    {
+        tw_c[i] = fix16_cos(angle);
+        tw_s[i] = -fix16_sin(angle);
+
+        // Carry the fractional step to preserve floor(pi * i / half).
+        angle += angle_step;
+        remainder += angle_remainder;
+        if (remainder >= half)
+        {
+            remainder -= half;
+            angle++;
+        }
+    }
+
+    for (i = 2; i < log_length; i++)
+    {
+        unsigned blocksize = 1u << i;
+        unsigned stride = blocksize << 1;
+        unsigned tw_step = half >> i;
+        unsigned bp, bi;
+        for (bp = 0; bp < length; bp += stride)
+        {
+            unsigned tw_idx = 0;
+            for (bi = 0; bi < blocksize; bi++)
+            {
+                butterfly_step(real + bp + bi, imag + bp + bi, blocksize,
+                               tw_c[tw_idx], tw_s[tw_idx]);
+                tw_idx += tw_step;
+            }
+        }
+    }
+}
+#endif
 
 // Reverse bits in a 32-bit number
 static uint32_t rbit_32(uint32_t x)
@@ -144,9 +207,18 @@ void fix16_fft(INPUT_TYPE *input, fix16_t *real, fix16_t *imag, unsigned transfo
         four_point_dft(input + INPUT_INDEX(rbit_n(i, log_length - 2)), transform_length / 4, real + 4*i, imag + 4*i);
     }
 
-    for (i = 2; i < (unsigned) log_length; i++)
+#if defined(FIXMATH_FFT_TWIDDLE_TABLE) && (FIXMATH_FFT_TWIDDLE_MAX_HALF >= 4)
+    if ((transform_length >> 1) <= (unsigned)(FIXMATH_FFT_TWIDDLE_MAX_HALF) && log_length >= 3)
     {
-        butterfly(real, imag, 1u << i, transform_length);
+        butterfly_twiddle(real, imag, transform_length, (unsigned)log_length);
+    }
+    else
+#endif
+    {
+        for (i = 2; i < (unsigned) log_length; i++)
+        {
+            butterfly(real, imag, 1u << i, transform_length);
+        }
     }
     
 #ifdef OUTPUT_SCALE
