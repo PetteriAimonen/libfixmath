@@ -99,6 +99,7 @@ static int test_exp_saturation(void)
 {
     ASSERT_EQ_INT(fix16_exp(0) == fix16_one, 1);
     ASSERT_EQ_INT(fix16_exp(fix16_one) == fix16_e, 1);
+    ASSERT_EQ_INT(fix16_exp(fix16_from_int(2)), 484249);
     ASSERT_EQ_INT(fix16_exp(681391) == fix16_maximum, 1);
     ASSERT_EQ_INT(fix16_exp(fix16_maximum) == fix16_maximum, 1);
     ASSERT_EQ_INT(fix16_exp(-772243) == 0, 1);
