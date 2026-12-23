@@ -21,7 +21,7 @@ fix16_t fix16_sqrt(fix16_t inValue)
     // this gives a good balance between time spent
     // in if vs. time spent in the while loop
     // when searching for the starting value.
-    if (num & 0xFFF00000)
+    if (num & 0xFFF00000UL)
         bit = (uint32_t)1 << 30;
     else
         bit = (uint32_t)1 << 18;
@@ -51,17 +51,17 @@ fix16_t fix16_sqrt(fix16_t inValue)
         if (n == 0)
         {
             // Then process it again to get the lowest 8 bits.
-            if (num > 65535)
+            if (num > 65535u)
             {
                 // The remainder 'num' is too large to be shifted left
-                // by 16, so we have to add 1 to result manually and
+                // by 16, so we have to add 0.5 to result manually and
                 // adjust 'num' accordingly.
                 // num = a - (result + 0.5)^2
-                //	 = num + result^2 - (result + 0.5)^2
-                //	 = num - result - 0.5
+                //     = num + result^2 - (result + 0.5)^2
+                //     = num - result - 0.25
                 num -= result;
-                num    = (num << 16) - 0x8000;
-                result = (result << 16) + 0x8000;
+                num    = (num << 16) - 0x4000u;
+                result = (result << 16) + 0x8000u;
             }
             else
             {
@@ -69,7 +69,7 @@ fix16_t fix16_sqrt(fix16_t inValue)
                 result <<= 16;
             }
 
-            bit = 1 << 14;
+            bit = (uint32_t)1 << 14;
         }
     }
 
