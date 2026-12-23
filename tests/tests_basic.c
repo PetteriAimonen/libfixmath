@@ -243,9 +243,87 @@ int test_mul_short()
     return 0;
 }
 
+int test_mul_boundaries(void)
+{
+    ASSERT_EQ_INT(fix16_mul(fix16_maximum, fix16_one), fix16_maximum);
+    ASSERT_EQ_INT(fix16_mul(fix16_maximum, -fix16_one), -fix16_maximum);
+    ASSERT_EQ_INT(fix16_mul(-fix16_maximum, fix16_one), -fix16_maximum);
+    ASSERT_EQ_INT(fix16_mul(-fix16_maximum, -fix16_one), fix16_maximum);
+    ASSERT_EQ_INT(fix16_mul(fix16_minimum, fix16_one), fix16_minimum);
+    ASSERT_EQ_INT(fix16_mul(fix16_minimum, 0), 0);
+    ASSERT_EQ_INT(fix16_mul(0, fix16_minimum), 0);
+    ASSERT_EQ_INT(fix16_mul(fix16_maximum, 0), 0);
+    ASSERT_EQ_INT(fix16_mul(fix16_minimum, 0x8000L), -0x40000000L);
+    ASSERT_EQ_INT(fix16_mul(fix16_minimum, -0x8000L), 0x40000000L);
+    ASSERT_EQ_INT(fix16_mul(0x3FFFFFFFL, 0x20000L), 0x7FFFFFFEL);
+    ASSERT_EQ_INT(fix16_mul(-0x40000000L, 0x20000L), fix16_minimum);
+    ASSERT_EQ_INT(fix16_mul(0x7FFF0000L, 0x10002L), 0x7FFFFFFEL);
+
+    // Half-LSB rounding ties around zero and -1/2 adjustment boundaries.
+    ASSERT_EQ_INT(fix16_mul(1, 0x7FFFL), 0);
+    ASSERT_EQ_INT(fix16_mul(-1, -0x7FFFL), 0);
+#ifndef FIXMATH_NO_ROUNDING
+    ASSERT_EQ_INT(fix16_mul(1, 0x8000L), 1);
+    ASSERT_EQ_INT(fix16_mul(-1, -0x8000L), 1);
+    ASSERT_EQ_INT(fix16_mul(-1, 0x8000L), -1);
+    ASSERT_EQ_INT(fix16_mul(1, -0x8000L), -1);
+    ASSERT_EQ_INT(fix16_mul(-1, 0x7FFFL), 0);
+    ASSERT_EQ_INT(fix16_mul(1, -0x7FFFL), 0);
+    ASSERT_EQ_INT(fix16_mul(-1, 0x8001L), -1);
+    ASSERT_EQ_INT(fix16_mul(1, -0x8001L), -1);
+    ASSERT_EQ_INT(fix16_mul(-1, 1), 0);
+    ASSERT_EQ_INT(fix16_mul(1, -1), 0);
+    ASSERT_EQ_INT(fix16_mul(1, 0x17FFFL), 1);
+    ASSERT_EQ_INT(fix16_mul(-1, 0x17FFFL), -1);
+#else
+    ASSERT_EQ_INT(fix16_mul(1, 0x8000L), 0);
+    ASSERT_EQ_INT(fix16_mul(-1, -0x8000L), 0);
+    ASSERT_EQ_INT(fix16_mul(3, 0x8000L), 1);
+    ASSERT_EQ_INT(fix16_mul(1, 0x17FFFL), 1);
+    ASSERT_EQ_INT(fix16_mul(0x7FFF8000L, 0x10001L), fix16_maximum);
+#ifndef FIXMATH_OPTIMIZE_8BIT
+    ASSERT_EQ_INT(fix16_mul(-1, 0x8000L), -1);
+    ASSERT_EQ_INT(fix16_mul(1, -0x8000L), -1);
+    ASSERT_EQ_INT(fix16_mul(-1, 0x7FFFL), -1);
+    ASSERT_EQ_INT(fix16_mul(1, -0x7FFFL), -1);
+    ASSERT_EQ_INT(fix16_mul(-1, 1), -1);
+    ASSERT_EQ_INT(fix16_mul(1, -1), -1);
+    ASSERT_EQ_INT(fix16_mul(-3, 0x8000L), -2);
+    ASSERT_EQ_INT(fix16_mul(-1, 0x17FFFL), -2);
+#else
+    ASSERT_EQ_INT(fix16_mul(-1, 0x8000L), 0);
+    ASSERT_EQ_INT(fix16_mul(1, -0x8000L), 0);
+    ASSERT_EQ_INT(fix16_mul(-1, 0x7FFFL), 0);
+    ASSERT_EQ_INT(fix16_mul(1, -0x7FFFL), 0);
+    ASSERT_EQ_INT(fix16_mul(-1, 1), 0);
+    ASSERT_EQ_INT(fix16_mul(1, -1), 0);
+    ASSERT_EQ_INT(fix16_mul(-3, 0x8000L), -1);
+    ASSERT_EQ_INT(fix16_mul(-1, 0x17FFFL), -1);
+#endif
+#endif
+
+#ifndef FIXMATH_NO_OVERFLOW
+    ASSERT_EQ_INT(fix16_mul(fix16_minimum, -fix16_one), fix16_overflow);
+    ASSERT_EQ_INT(fix16_mul(fix16_minimum, fix16_minimum), fix16_overflow);
+    ASSERT_EQ_INT(fix16_mul(fix16_minimum, fix16_maximum), fix16_overflow);
+    ASSERT_EQ_INT(fix16_mul(fix16_maximum, fix16_maximum), fix16_overflow);
+    ASSERT_EQ_INT(fix16_mul(0x40000000L, 0x20000L), fix16_overflow);
+    ASSERT_EQ_INT(fix16_mul(-0x40000001L, 0x20000L), fix16_overflow);
+    ASSERT_EQ_INT(fix16_mul(0x7FFF8000L, 0x10002L), fix16_overflow);
+    ASSERT_EQ_INT(fix16_mul(-0x7FFF8000L, 0x10002L), fix16_overflow);
+#ifndef FIXMATH_NO_ROUNDING
+    ASSERT_EQ_INT(fix16_mul(0x7FFF8000L, 0x10001L), fix16_overflow);
+    ASSERT_EQ_INT(fix16_mul(-0x7FFF8000L, 0x10001L), fix16_minimum);
+#endif
+#endif
+
+    return 0;
+}
+
 int test_mul(void)
 {
     TEST(test_mul_specific());
+    TEST(test_mul_boundaries());
     TEST(test_mul_short());
     return 0;
 }
@@ -275,6 +353,16 @@ int test_div_specific()
     ASSERT_EQ_INT(fix16_div(-2, 0x7FFF), -4);
     ASSERT_EQ_INT(fix16_div(2, 0x8001), 4);
     ASSERT_EQ_INT(fix16_div(-2, 0x8001), -4);
+#else
+    ASSERT_EQ_INT(fix16_div(0, 10), 0);
+    ASSERT_EQ_INT(fix16_div(1, fix16_from_int(2)), 0);
+    ASSERT_EQ_INT(fix16_div(-1, fix16_from_int(2)), 0);
+    ASSERT_EQ_INT(fix16_div(1, fix16_from_int(-2)), 0);
+    ASSERT_EQ_INT(fix16_div(-1, fix16_from_int(-2)), 0);
+    ASSERT_EQ_INT(fix16_div(3, fix16_from_int(2)), 1);
+    ASSERT_EQ_INT(fix16_div(-3, fix16_from_int(2)), -1);
+    ASSERT_EQ_INT(fix16_div(3, fix16_from_int(-2)), -1);
+    ASSERT_EQ_INT(fix16_div(-3, fix16_from_int(-2)), 1);
 #endif
 
     return 0;
@@ -282,16 +370,30 @@ int test_div_specific()
 
 int test_div_boundaries()
 {
+    ASSERT_EQ_INT(fix16_div(0, 0), fix16_minimum);
+    ASSERT_EQ_INT(fix16_div(fix16_one, 0), fix16_minimum);
+    ASSERT_EQ_INT(fix16_div(-fix16_one, 0), fix16_minimum);
+    ASSERT_EQ_INT(fix16_div(fix16_maximum, 0), fix16_minimum);
+    ASSERT_EQ_INT(fix16_div(fix16_minimum, 0), fix16_minimum);
+
+    ASSERT_EQ_INT(fix16_div(0, fix16_minimum), 0);
+    ASSERT_EQ_INT(fix16_div(0, fix16_maximum), 0);
+    ASSERT_EQ_INT(fix16_div(0, -1), 0);
     ASSERT_EQ_INT(fix16_div(fix16_maximum, fix16_one), fix16_maximum);
     ASSERT_EQ_INT(fix16_div(fix16_maximum, -fix16_one), -fix16_maximum);
     ASSERT_EQ_INT(fix16_div(-fix16_maximum, fix16_one), -fix16_maximum);
+    ASSERT_EQ_INT(fix16_div(-fix16_maximum, -fix16_one), fix16_maximum);
     ASSERT_EQ_INT(fix16_div(fix16_minimum, fix16_one), fix16_minimum);
     ASSERT_EQ_INT(fix16_div(fix16_minimum, 2 * fix16_one), -0x40000000);
     ASSERT_EQ_INT(fix16_div(fix16_minimum, -2 * fix16_one), 0x40000000);
     ASSERT_EQ_INT(fix16_div(fix16_minimum, fix16_minimum), fix16_one);
     ASSERT_EQ_INT(fix16_div(fix16_maximum, fix16_maximum), fix16_one);
+    ASSERT_EQ_INT(fix16_div(fix16_minimum, fix16_maximum), -fix16_one);
+    ASSERT_EQ_INT(fix16_div(fix16_minimum, -fix16_maximum), fix16_one);
     ASSERT_EQ_INT(fix16_div(fix16_minimum, -(fix16_one + 1)), 0x7FFF8000);
     ASSERT_EQ_INT(fix16_div(fix16_minimum, 0x100000), -0x08000000);
+    ASSERT_EQ_INT(fix16_div(-0x7FFF8000L, 0xFFFFL), fix16_minimum);
+    ASSERT_EQ_INT(fix16_div(0x7FFF8000L, -0xFFFFL), fix16_minimum);
 
     // The seed fraction puts this quotient just below the rounding tie.
     ASSERT_EQ_INT(fix16_div(25, 0x10AAAB), 1);
@@ -300,12 +402,20 @@ int test_div_boundaries()
     ASSERT_EQ_INT(fix16_div(-25, -0x10AAAB), 1);
 
 #ifndef FIXMATH_NO_ROUNDING
+    ASSERT_EQ_INT(fix16_div(0x7FFF7FFFL, 0xFFFFL), fix16_maximum);
+    ASSERT_EQ_INT(fix16_div(-0x7FFF7FFFL, 0xFFFFL), -fix16_maximum);
+    ASSERT_EQ_INT(fix16_div(0x7FFF7FFFL, -0xFFFFL), -fix16_maximum);
+    ASSERT_EQ_INT(fix16_div(-0x7FFF7FFFL, -0xFFFFL), fix16_maximum);
     ASSERT_EQ_INT(fix16_div(fix16_maximum, fix16_one + 1), 0x7FFF8000);
     ASSERT_EQ_INT(fix16_div(fix16_maximum, 0x100001), 0x07FFFF80);
     ASSERT_EQ_INT(fix16_div(fix16_maximum, 2 * fix16_one), 0x40000000);
     ASSERT_EQ_INT(fix16_div(fix16_maximum, -2 * fix16_one), -0x40000000);
     ASSERT_EQ_INT(fix16_div(fix16_maximum, fix16_minimum), -fix16_one);
 #else
+    ASSERT_EQ_INT(fix16_div(0x7FFF7FFFL, 0xFFFFL), 0x7FFFFFFEL);
+    ASSERT_EQ_INT(fix16_div(-0x7FFF7FFFL, 0xFFFFL), -0x7FFFFFFEL);
+    ASSERT_EQ_INT(fix16_div(0x7FFF7FFFL, -0xFFFFL), -0x7FFFFFFEL);
+    ASSERT_EQ_INT(fix16_div(-0x7FFF7FFFL, -0xFFFFL), 0x7FFFFFFEL);
     ASSERT_EQ_INT(fix16_div(fix16_maximum, fix16_one + 1), 0x7FFF7FFF);
     ASSERT_EQ_INT(fix16_div(fix16_maximum, 0x100001), 0x07FFFF7F);
     ASSERT_EQ_INT(fix16_div(fix16_maximum, 2 * fix16_one), 0x3FFFFFFF);
@@ -317,6 +427,13 @@ int test_div_boundaries()
     ASSERT_EQ_INT(fix16_div(fix16_maximum, fix16_one / 2), fix16_overflow);
     ASSERT_EQ_INT(fix16_div(-fix16_maximum, fix16_one / 2), fix16_overflow);
     ASSERT_EQ_INT(fix16_div(fix16_minimum, -fix16_one), fix16_overflow);
+    ASSERT_EQ_INT(fix16_div(0x7FFF8000L, 0xFFFFL), fix16_overflow);
+    ASSERT_EQ_INT(fix16_div(0x7FFF8001L, 0xFFFFL), fix16_overflow);
+    ASSERT_EQ_INT(fix16_div(-0x7FFF8001L, 0xFFFFL), fix16_overflow);
+    ASSERT_EQ_INT(fix16_div(fix16_minimum, 1), fix16_overflow);
+    ASSERT_EQ_INT(fix16_div(fix16_minimum, -1), fix16_overflow);
+    ASSERT_EQ_INT(fix16_div(fix16_maximum, 1), fix16_overflow);
+    ASSERT_EQ_INT(fix16_div(fix16_maximum, -1), fix16_overflow);
 #endif
 
     return 0;
