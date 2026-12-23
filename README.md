@@ -27,6 +27,13 @@ Configuration options are compile definitions that are checked by the preprocess
 - `#ifndef`: Most accurate version, accurate to ~2.1%.
 - `#ifdef`: Fast implementation, runs at 159% the speed of above 'accurate' version with a slightly lower accuracy of ~2.3%.
 
+#### `FIXMATH_FFT_TWIDDLE_TABLE`
+
+- `#ifndef`: Compute twiddle factors on the fly inside `butterfly()` without stack tables (small stack footprint, suitable for memory-constrained embedded targets).
+- `#ifdef`: Precompute twiddle factors once per `fix16_fft()` call into two stack-allocated `fix16_t` arrays of length `FIXMATH_FFT_TWIDDLE_MAX_HALF` (default `512`, supporting transforms up to `2 * FIXMATH_FFT_TWIDDLE_MAX_HALF` = `1024` points; larger transforms fall back to `butterfly()`).
+
+When `FIXMATH_FFT_TWIDDLE_TABLE` is enabled, `fix16_fft()` can reserve up to `2 * FIXMATH_FFT_TWIDDLE_MAX_HALF * sizeof(fix16_t)` bytes on the stack (`4096` bytes by default). Define `FIXMATH_FFT_TWIDDLE_MAX_HALF` to tune the maximum half-transform size and stack usage (for example `128` for `1024` bytes of stack supporting up to 256-point transforms).
+
 #### `FIXMATH_NO_64BIT`
 
 - `#ifndef`: For compilers/platforms that have `uint64_t`.
@@ -79,6 +86,7 @@ FetchContent_MakeAvailable(libfixmath)
 
 target_compile_definitions(libfixmath PUBLIC
     # FIXMATH_FAST_SIN
+    # FIXMATH_FFT_TWIDDLE_TABLE
     # FIXMATH_NO_64BIT
     # FIXMATH_NO_CACHE
     # FIXMATH_NO_HARD_DIVISION
