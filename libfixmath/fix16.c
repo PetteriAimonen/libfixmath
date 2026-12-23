@@ -71,39 +71,22 @@ fix16_t fix16_ssub(fix16_t a, fix16_t b)
 fix16_t fix16_mul(fix16_t inArg0, fix16_t inArg1)
 {
 	int64_t product = (int64_t)inArg0 * inArg1;
-	
-	#ifndef FIXMATH_NO_OVERFLOW
-	// The upper 17 bits should all be the same (the sign).
-	uint32_t upper = (product >> 47);
+	#if !defined(FIXMATH_NO_OVERFLOW) || !defined(FIXMATH_NO_ROUNDING)
+	int64_t neg = (product < 0) ? -1 : 0;
 	#endif
-	
-	if (product < 0)
-	{
-		#ifndef FIXMATH_NO_OVERFLOW
-		if (~upper)
-				return fix16_overflow;
-		#endif
-		
-		#ifndef FIXMATH_NO_ROUNDING
-		// This adjustment is required in order to round -1/2 correctly
-		product--;
-		#endif
-	}
-	else
-	{
-		#ifndef FIXMATH_NO_OVERFLOW
-		if (upper)
-				return fix16_overflow;
-		#endif
-	}
-	
+
+	#ifndef FIXMATH_NO_OVERFLOW
+	/* The upper 17 bits should all be the same (the sign). */
+	if ((product >> 47) != neg)
+		return fix16_overflow;
+	#endif
+
 	#ifdef FIXMATH_NO_ROUNDING
-	return product >> 16;
+	return (fix16_t)(product >> 16);
 	#else
-	fix16_t result = product >> 16;
-	result += (product & 0x8000) >> 15;
-	
-	return result;
+	/* Round half away from zero: add 0x8000 for >= 0 and 0x7FFF for < 0. */
+	product += (0x8000 + neg);
+	return (fix16_t)(product >> 16);
 	#endif
 }
 #endif
@@ -272,6 +255,36 @@ fix16_t fix16_smul(fix16_t inArg0, fix16_t inArg1)
 }
 #endif
 
+/* 64-bit hardware division fast path for 64-bit architectures.
+ * Uses a single native 64/64 division instead of the multi-step 32-bit loop.
+ */
+#if !defined(FIXMATH_NO_HARD_DIVISION) && !defined(FIXMATH_NO_64BIT) \
+	&& defined(UINTPTR_MAX) && (UINTPTR_MAX > 0xFFFFFFFFu)
+fix16_t fix16_div(fix16_t a, fix16_t b)
+{
+	if (b == 0)
+		return fix16_minimum;
+
+	uint64_t num = (uint64_t)fix_abs(a) << 17;
+	uint64_t den = (uint64_t)fix_abs(b);
+	uint64_t q17 = num / den;
+
+	#ifndef FIXMATH_NO_ROUNDING
+	q17 += 1;
+	#endif
+
+	#ifndef FIXMATH_NO_OVERFLOW
+	if (q17 >= 0x100000000ULL)
+		return fix16_overflow;
+	#endif
+
+	uint32_t mag = (uint32_t)(q17 >> 1);
+	if ((a ^ b) < 0)
+		return (fix16_t)(0u - mag);
+	return (fix16_t)mag;
+}
+#else
+
 /* 32-bit implementation of fix16_div. Fastest version for e.g. ARM Cortex M3.
  * Performs 32-bit divisions repeatedly to reduce the remainder. For this to
  * be efficient, the processor has to have 32-bit hardware division.
@@ -376,6 +389,7 @@ fix16_t fix16_div(fix16_t a, fix16_t b)
 	return result;
 }
 #endif /* !defined(FIXMATH_NO_HARD_DIVISION) */
+#endif /* 64-bit hardware division */
 
 /* Alternative 32-bit implementation of fix16_div. Fastest on e.g. Atmel AVR.
  * This does the division manually, and is therefore good for processors that
