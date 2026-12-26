@@ -1,5 +1,37 @@
 #include "fix16.h"
 
+#if defined(FIXMATH_CAIRN_SQRT)
+#if defined(FIXMATH_NO_64BIT) || defined(FIXMATH_OPTIMIZE_8BIT)
+#error "FIXMATH_CAIRN_SQRT requires 64-bit integers and the default divider"
+#else
+/* Optional implementation generated from fix16_sqrt.cairn.  See README.md
+ * for the FIXMATH_CAIRN_SQRT option and how to regenerate the header. */
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-function"
+#pragma clang diagnostic ignored "-Wparentheses-equality"
+#elif defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
+#include "fix16_sqrt_cairn.h"
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#elif defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+
+fix16_t fix16_sqrt(fix16_t inValue)
+{
+#ifdef FIXMATH_NO_ROUNDING
+    return (fix16_t)cairn_fn_sqrt_q16((cairn_int)inValue, 0);
+#else
+    return (fix16_t)cairn_fn_sqrt_q16((cairn_int)inValue, 1);
+#endif
+}
+#endif
+#else
+
 /* The square root algorithm is quite directly from
  * http://en.wikipedia.org/wiki/Methods_of_computing_square_roots#Binary_numeral_system_.28base_2.29
  * An important difference is that it is split to two parts
@@ -83,3 +115,4 @@ fix16_t fix16_sqrt(fix16_t inValue)
 
     return (neg ? -(fix16_t)result : (fix16_t)result);
 }
+#endif

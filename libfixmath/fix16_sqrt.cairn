@@ -1,0 +1,88 @@
+// Cairn source for the optional FIXMATH_CAIRN_SQRT implementation.
+// It reproduces fix16_sqrt() bit-for-bit for both rounding modes.
+// Generate libfixmath/fix16_sqrt_cairn.h from this file; see the PR notes.
+// Q16.16 square root with the exact libfixmath fix16_sqrt rounding behaviour.
+// Bits are searched from high to low using 24 unrolled trial steps, so no
+// bitwise or division operations are needed.
+def sqrt_q16(v: Int, round_up: Int) -> Int effects { pure }
+  requires { -2147483648 <= v && v <= 2147483647 && (round_up == 0 || round_up == 1) }
+{
+  var mag = v;
+  if (v < 0) {
+    mag = 0 - v;
+  }
+  let n = mag * 65536;
+
+  var q = 0;
+  let c1 = q + 8388608;
+  if (c1 * c1 <= n) { q = c1; }
+  let c2 = q + 4194304;
+  if (c2 * c2 <= n) { q = c2; }
+  let c3 = q + 2097152;
+  if (c3 * c3 <= n) { q = c3; }
+  let c4 = q + 1048576;
+  if (c4 * c4 <= n) { q = c4; }
+  let c5 = q + 524288;
+  if (c5 * c5 <= n) { q = c5; }
+  let c6 = q + 262144;
+  if (c6 * c6 <= n) { q = c6; }
+  let c7 = q + 131072;
+  if (c7 * c7 <= n) { q = c7; }
+  let c8 = q + 65536;
+  if (c8 * c8 <= n) { q = c8; }
+  let c9 = q + 32768;
+  if (c9 * c9 <= n) { q = c9; }
+  let c10 = q + 16384;
+  if (c10 * c10 <= n) { q = c10; }
+  let c11 = q + 8192;
+  if (c11 * c11 <= n) { q = c11; }
+  let c12 = q + 4096;
+  if (c12 * c12 <= n) { q = c12; }
+  let c13 = q + 2048;
+  if (c13 * c13 <= n) { q = c13; }
+  let c14 = q + 1024;
+  if (c14 * c14 <= n) { q = c14; }
+  let c15 = q + 512;
+  if (c15 * c15 <= n) { q = c15; }
+  let c16 = q + 256;
+  if (c16 * c16 <= n) { q = c16; }
+  let partial = q;
+  let c17 = q + 128;
+  if (c17 * c17 <= n) { q = c17; }
+  let c18 = q + 64;
+  if (c18 * c18 <= n) { q = c18; }
+  let c19 = q + 32;
+  if (c19 * c19 <= n) { q = c19; }
+  let c20 = q + 16;
+  if (c20 * c20 <= n) { q = c20; }
+  let c21 = q + 8;
+  if (c21 * c21 <= n) { q = c21; }
+  let c22 = q + 4;
+  if (c22 * c22 <= n) { q = c22; }
+  let c23 = q + 2;
+  if (c23 * c23 <= n) { q = c23; }
+  let c24 = q + 1;
+  if (c24 * c24 <= n) { q = c24; }
+
+  let branch = n > partial * partial + 4294901760;
+  let rem = n - q * q;
+  var ans = q;
+  if (round_up == 1) {
+    var extra = 0;
+    if (branch) {
+      extra = 16384;
+    }
+    let threshold = q + extra;
+    if (rem > threshold) {
+      ans = q + 1;
+    }
+  } else {
+    if (branch && rem < 16384) {
+      ans = q - 1;
+    }
+  }
+  if (v < 0) {
+    ans = 0 - ans;
+  }
+  return ans;
+}

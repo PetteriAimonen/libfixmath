@@ -29,9 +29,43 @@ int test_sqrt_short()
     return 0;
 }
 
+int test_sqrt_edges()
+{
+    /* Values around the two rounding-threshold quirks of the original
+       implementation, plus negative symmetry and the Int32 endpoints. */
+    ASSERT_EQ_INT(fix16_sqrt(0), 0);
+    ASSERT_EQ_INT(fix16_sqrt(1), 256);
+    ASSERT_EQ_INT(fix16_sqrt(-1), -256);
+    ASSERT_EQ_INT(fix16_sqrt(2), 362);
+    ASSERT_EQ_INT(fix16_sqrt(-2), -362);
+    ASSERT_EQ_INT(fix16_sqrt(fix16_minimum), -11863283);
+    ASSERT_EQ_INT(fix16_sqrt(fix16_maximum), 11863283);
+#ifndef FIXMATH_NO_ROUNDING
+    ASSERT_EQ_INT(fix16_sqrt(-214748302), -3751499);
+    ASSERT_EQ_INT(fix16_sqrt(-214748303), -3751499);
+    ASSERT_EQ_INT(fix16_sqrt(-214748359), -3751499);
+    ASSERT_EQ_INT(fix16_sqrt(-214748360), -3751500);
+    ASSERT_EQ_INT(fix16_sqrt(0x3FFFFFFF), 8388608);
+    ASSERT_EQ_INT(fix16_sqrt(0x5FFFFFFF), 10273905);
+#else
+    ASSERT_EQ_INT(fix16_sqrt(214748302), 3751498);
+    ASSERT_EQ_INT(fix16_sqrt(214748303), 3751499);
+    ASSERT_EQ_INT(fix16_sqrt(214748359), 3751499);
+    ASSERT_EQ_INT(fix16_sqrt(214748360), 3751499);
+    ASSERT_EQ_INT(fix16_sqrt(-214748302), -3751498);
+    ASSERT_EQ_INT(fix16_sqrt(-214748303), -3751499);
+    ASSERT_EQ_INT(fix16_sqrt(-214748359), -3751499);
+    ASSERT_EQ_INT(fix16_sqrt(-214748360), -3751499);
+    ASSERT_EQ_INT(fix16_sqrt(0x3FFFFFFF), 8388607);
+    ASSERT_EQ_INT(fix16_sqrt(0x5FFFFFFF), 10273904);
+#endif
+    return 0;
+}
+
 int test_sqrt()
 {
     TEST(test_sqrt_specific());
+    TEST(test_sqrt_edges());
     TEST(test_sqrt_short());
     return 0;
 }
